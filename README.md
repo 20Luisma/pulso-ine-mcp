@@ -11,6 +11,8 @@
 
 **100% basado en datos públicos oficiales · Cero datos personales del usuario · Cero claves de pago.**
 
+🌐 **Demo en vivo (conectada en tiempo real a `es-ine/mcp`):** [https://pulso.creawebes.com](https://pulso.creawebes.com)
+
 ## Qué resuelve
 Permite consultar indicadores oficiales verificables del INE para los **8.192 municipios oficiales de España** (52 provincias y 19 comunidades/ciudades autónomas), con buscador instantáneo, diseño institucional claro preparado para impresión/PDF y un **Inspector MCP colapsable**:
 

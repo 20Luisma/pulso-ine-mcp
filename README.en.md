@@ -11,6 +11,8 @@
 
 **100% official public statistics · Zero user personal data · Zero paid API keys.**
 
+🌐 **Live Demo (connected in real time to `es-ine/mcp`):** [https://pulso.creawebes.com](https://pulso.creawebes.com)
+
 ## What it does
 Generates a print-ready **Official Area Dossier** across **all 8,192 official Spanish municipalities** (52 provinces and 19 autonomous communities/cities) with instant search, direct INEbase verification links, and a collapsible **MCP Inspector**:
 

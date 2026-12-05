@@ -15,10 +15,10 @@
 - **Destino futuro de despliegue:** VPS propio de Martín en **Euronodes** (en servicio/puerto/subdominio aislado sin tocar *Auditor Alfred*, solo tras validar 100% en local con instancia real de `es-ine/mcp` y con aprobación explícita).
 
 ## Estado Actual y Próximos Pasos
-- **Estado actual:** Desplegado en el VPS de Euronodes en `/opt/pulso-ine-mcp` bajo PM2 (`pulso-ine-mcp`, puerto `4180`, 100 % aislado de *Auditor Alfred* en `/var/www/setup_Agents` y puertos `3000`/`3001+`), con su propio virtualenv Python `es-ine/mcp` y HTTP 200 verificado en `127.0.0.1:4180/api/health`. Tag estable `v-estable-2026-12-05` en GitHub.
+- **Estado actual:** **En producción con HTTPS en vivo en [`https://pulso.creawebes.com`](https://pulso.creawebes.com)** (VPS Euronodes, `/opt/pulso-ine-mcp`, PM2 `pulso-ine-mcp`, `127.0.0.1:4180` detrás de Nginx + Let's Encrypt, 100 % aislado de *Auditor Alfred*). Despliegue oficial mediante `./bin/deploy.sh` (variables en `.env` local, 0 IPs en Git). Tag estable `v-estable-2026-12-05` en GitHub.
 - **Próximos pasos:**
-  1. Crear registro DNS `A` para el subdominio `pulso.creawebes.com` (o `ine.creawebes.com`) apuntando a la IP del VPS de Euronodes.
-  2. Crear bloque aislado en Nginx (`/etc/nginx/sites-available/pulso.creawebes.com` -> `127.0.0.1:4180`) + certificado HTTPS automático con `certbot --nginx` y verificar HTTP 200 público por HTTPS.
+  1. Publicación y difusión en LinkedIn usando `https://pulso.creawebes.com` y `https://github.com/20Luisma/pulso-ine-mcp`.
+  2. (Opcional futuro) Comparador lado a lado de 2 municipios (`CompareZonas`) o exportación directa a CSV/PDF enriquecido.
 
 ## Historial de Sesiones
 - **2026-12-05 (Bootstrap documental):** Definición del producto con Martín y creación de la estructura base en `/Users/admin/Desktop/Proyectos/pulso-ine-mcp`.
