@@ -21,15 +21,23 @@ test.describe('Pulso Inmobiliario INE — Ficha de Zona Oficial', () => {
     const ineLinks = page.locator('.indicator-source a[href^="https://www.ine.es/"]');
     await expect(ineLinks).toHaveCount(6);
 
+    await page.locator('#titulo-inspector').click();
     await expect(page.locator('#inspector-tbody tr')).toHaveCount(5);
     await expect(page.locator('#inspector-tbody')).toContainText('ine_select_operation');
     await expect(page.locator('#inspector-tbody')).toContainText('ine_select_multiple_table_data');
 
-    await page.getByLabel('Comunidad Autónoma').selectOption('Comunidad de Madrid');
-    await page.getByLabel('Municipio (Código INE)').selectOption('28079');
+    await page.getByLabel('Comunidad Autónoma').selectOption('Cataluña');
+    await page.getByLabel('Provincia').selectOption('Barcelona');
+    await page.getByLabel('Municipio (Código INE)').selectOption('08205');
     await page.getByRole('button', { name: 'Consultar Ficha Oficial' }).click();
 
-    await expect(page.locator('#titulo-ficha')).toHaveText('Madrid');
+    await expect(page.locator('#titulo-ficha')).toHaveText('Sant Cugat del Vallès');
+    await expect(page.locator('#ficha-codigo')).toHaveText('08205');
+
+    await page.getByLabel(/Búsqueda rápida en toda España/).fill('Madrid');
+    const firstResult = page.locator('#search-results button').first();
+    await expect(firstResult).toBeVisible();
+    await firstResult.click();
     await expect(page.locator('#ficha-codigo')).toHaveText('28079');
   });
 

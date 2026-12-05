@@ -20,6 +20,7 @@ export function buildExecutiveSummary(
   indicadores: readonly IndicadorOficial[],
 ): string {
   const renta = indicadores.find((item) => item.id === 'adrh-renta-persona');
+  const rentaHogar = indicadores.find((item) => item.id === 'adrh-renta-hogar');
   const poblacion = indicadores.find((item) => item.id === 'dpop-poblacion');
   const ipv = indicadores.find((item) => item.id === 'ipv-general');
 
@@ -29,6 +30,12 @@ export function buildExecutiveSummary(
 
   if (renta?.valor !== null && renta !== undefined) {
     partes.push(`Renta neta media por persona de ${renta.valorFormateado} (${renta.periodo}).`);
+  }
+  if (rentaHogar?.valor !== null && rentaHogar !== undefined && rentaHogar.valor > 0) {
+    const cuota30 = Math.round((rentaHogar.valor * 0.3) / 12);
+    partes.push(
+      `Cuota hipotecaria orientativa saludable (30 % de la renta neta del hogar): ${formatSpanishNumber(cuota30)} €/mes.`,
+    );
   }
   if (poblacion?.valor !== null && poblacion !== undefined) {
     partes.push(`Población oficial empadronada de ${poblacion.valorFormateado} (${poblacion.periodo}).`);

@@ -3,20 +3,34 @@ import { buildExecutiveSummary, computeVariationPct, formatSpanishNumber } from 
 import {
   findTerritorioByCode,
   listComunidadesAutonomas,
+  listMunicipiosByProvincia,
+  listProvincias,
   listTerritorios,
+  searchTerritorios,
 } from '../../src/domain/territorios.js';
 import { StubIneDataClient } from '../../src/infrastructure/StubIneDataClient.js';
 
 describe('Domain: territorios y métricas', () => {
-  it('lista territorios y comunidades autónomas ordenadas', () => {
+  it('lista los 8.192 municipios oficiales, 52 provincias y 19 comunidades', () => {
     const territorios = listTerritorios();
     const comunidades = listComunidadesAutonomas();
+    const provincias = listProvincias();
 
-    expect(territorios.length).toBeGreaterThanOrEqual(10);
+    expect(territorios.length).toBeGreaterThan(8000);
+    expect(provincias.length).toBe(52);
+    expect(comunidades.length).toBe(19);
     expect(comunidades).toContain('Comunidad de Madrid');
     expect(comunidades).toContain('Cataluña');
     expect(findTerritorioByCode('28079')?.municipio).toBe('Madrid');
+    expect(findTerritorioByCode('08205')?.municipio).toBe('Sant Cugat del Vallès');
     expect(findTerritorioByCode('99999')).toBeUndefined();
+
+    const barcelonaMuns = listMunicipiosByProvincia('Barcelona');
+    expect(barcelonaMuns.length).toBeGreaterThan(300);
+
+    const search = searchTerritorios('sant cugat');
+    expect(search.some((item) => item.codigoIne === '08205')).toBe(true);
+    expect(searchTerritorios('')).toEqual([]);
   });
 
   it('calcula variaciones porcentuales y maneja casos borde', () => {

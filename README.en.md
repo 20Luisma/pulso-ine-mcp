@@ -12,11 +12,11 @@
 **100% official public statistics · Zero user personal data · Zero paid API keys.**
 
 ## What it does
-Generates a print-ready **Official Area Dossier** by **Autonomous Community, Province, and Municipality** with direct INEbase verification links and a live **MCP Inspector**:
+Generates a print-ready **Official Area Dossier** across **all 8,192 official Spanish municipalities** (52 provinces and 19 autonomous communities/cities) with instant search, direct INEbase verification links, and a collapsible **MCP Inspector**:
 
-- **Municipality level:** average net income per person and per household (*ADRH — Operation `353`*) and official municipal population (*DPOP — Operation `22`*).
-- **Province / Region level:** Housing Price Index (*IPV — Operation `15`*), housing sales (*ETDP — Operation `7`*), and new mortgages (*HPT — Operation `40`*).
-- **Live MCP Inspector:** audits the mandatory 5-step `es-ine/mcp` workflow (`ine_select_operation` → `ine_select_multiple_tables` → `ine_select_multiple_table_groups` → `ine_select_multiple_values` → `ine_select_multiple_table_data`), latency in ms, and direct INEbase table links.
+- **Municipality level:** average net income per person and per household (*ADRH — Table `30824`*), **orientative healthy mortgage payment (30% of household income)**, and official municipal population (*DPOP — Table `29005`*).
+- **Province / Region level:** Housing Price Index (*IPV — Table `80270`*), housing sales (*ETDP — Table `6150`*, true YoY variation), and new mortgages (*HPT — Table `76317`*, true YoY variation).
+- **Collapsible MCP Audit Inspector:** reveals on demand the mandatory 5-step `es-ine/mcp` workflow (`ine_select_operation` → `ine_select_multiple_tables` → `ine_select_multiple_table_groups` → `ine_select_multiple_values` → `ine_select_multiple_table_data`), real latency in ms, and direct INEbase table links.
 
 ## One-line local run (macOS / Linux)
 Requirements: Node.js `>= 20` LTS.

@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { findTerritorioByCode } from '../../src/domain/territorios.js';
 import { ErrorLogger } from '../../src/infrastructure/ErrorLogger.js';
 import { extractJsonFromToolResult, IneMcpClient } from '../../src/infrastructure/IneMcpClient.js';
+import {
+  buildLiveIndicators,
+  formatInePeriod,
+  selectBestValue,
+  toTvFilter,
+} from '../../src/infrastructure/ineMcpParser.js';
 
 describe('Infrastructure: IneMcpClient', () => {
   it('extrae JSON estructurado de respuestas de herramientas MCP', () => {
@@ -61,5 +67,155 @@ describe('Infrastructure: IneMcpClient', () => {
     expect(dossier.indicadores).toEqual([]);
     expect(dossier.trazasMcp.length).toBeGreaterThanOrEqual(1);
     expect(dossier.trazasMcp[0]?.status).toBe('error');
+  });
+
+  it('parsea valores y observaciones reales de Step 4 y Step 5 en indicadores oficiales', () => {
+    const selected = selectBestValue(
+      [
+        { FK_Variable: 846, Id: 330734, Nombre: 'Sant Cugat del Vallès distrito 01' },
+        { FK_Variable: 19, Id: 5381, Nombre: 'Sant Cugat del Vallès' },
+      ],
+      'Sant Cugat del Vallès',
+      19,
+    );
+    expect(toTvFilter(selected)).toBe('19:5381');
+    expect(toTvFilter(undefined)).toBeUndefined();
+    expect(formatInePeriod({ Anyo: 2026, T3_Periodo: 'A' })).toBe('2026');
+    expect(formatInePeriod({ Anyo: 2025, T3_Periodo: 'T4' })).toBe('T4 2025');
+    expect(formatInePeriod(undefined)).toBe('Último dato publicado');
+
+    const santCugat = findTerritorioByCode('08205');
+    expect(santCugat).toBeDefined();
+    if (!santCugat) return;
+
+    const indicadores = buildLiveIndicators(santCugat, [
+      {
+        table_id: '30824',
+        applied_filters: ['19:5381', '482:284048'],
+        source: { url: 'https://www.ine.es/jaxiT3/Tabla.htm?t=30824' },
+        results: [
+          {
+            Nombre: 'Sant Cugat del Vallès. Dato base. Renta neta media por persona.',
+            Data: [
+              { Anyo: 2024, T3_Periodo: 'A', Valor: 26306 },
+              { Anyo: 2023, T3_Periodo: 'A', Valor: 24748 },
+            ],
+          },
+          {
+            Nombre: 'Sant Cugat del Vallès. Dato base. Renta neta media por hogar.',
+            Data: [{ Anyo: 2024, T3_Periodo: 'A', Valor: 74200 }],
+          },
+        ],
+      },
+      {
+        table_id: '29005',
+        results: [
+          {
+            Nombre: 'Sant Cugat del Vallès. Total.',
+            Data: [
+              { Anyo: 2026, T3_Periodo: 'A', Valor: 98727 },
+              { Anyo: 2025, T3_Periodo: 'A', Valor: 97983 },
+            ],
+          },
+        ],
+      },
+      {
+        table_id: '80270',
+        results: [
+          {
+            Nombre: 'Cataluña. General. Índice.',
+            Data: [{ Anyo: 2025, T3_Periodo: 'T4', Valor: 164.2 }],
+          },
+          {
+            Nombre: 'Cataluña. General. Variación anual.',
+            Data: [{ Anyo: 2025, T3_Periodo: 'T4', Valor: 8.4 }],
+          },
+        ],
+      },
+      {
+        table_id: '6150',
+        results: [{ Nombre: 'Barcelona. General.', Data: [{ Anyo: 2025, T3_Periodo: 'M12', Valor: 5210 }] }],
+      },
+      {
+        table_id: '76317',
+        results: [{ Nombre: 'Barcelona. Viviendas.', Data: [{ Anyo: 2026, T3_Periodo: 'M09', Valor: 4120 }] }],
+      },
+    ]);
+
+    expect(indicadores.length).toBe(6);
+    expect(indicadores[0]?.valor).toBe(26306);
+    expect(indicadores[2]?.valor).toBe(98727);
+    expect(indicadores[3]?.variacionAnualPct).toBe(8.4);
+  });
+
+  it('ejecuta el flujo MCP completo de 5 pasos y caché contra un servidor stdio simulado', async () => {
+    const mockServerScript = `
+      const rl = require('node:readline').createInterface({ input: process.stdin });
+      rl.on('line', (line) => {
+        if (!line.trim()) return;
+        const req = JSON.parse(line);
+        if (typeof req.id !== 'number') return;
+        if (req.method === 'initialize') {
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { protocolVersion: '2024-11-05' } }) + '\\n');
+          return;
+        }
+        const name = req.params && req.params.name;
+        let payload = {};
+        if (name === 'ine_select_multiple_values') {
+          payload = {
+            results: [
+              { table_id: '30824', group_id: '90487', values: [{ FK_Variable: 19, Id: 5381, Nombre: 'Sant Cugat del Vallès' }] },
+              { table_id: '30824', group_id: '90489', values: [{ FK_Variable: 482, Id: 284048, Nombre: 'Renta neta media por persona' }, { FK_Variable: 482, Id: 284052, Nombre: 'Renta neta media por hogar' }] },
+              { table_id: '29005', group_id: '89616', values: [{ FK_Variable: 19, Id: 5381, Nombre: 'Sant Cugat del Vallès' }] },
+              { table_id: '29005', group_id: '89617', values: [{ FK_Variable: 18, Id: 451, Nombre: 'Total' }] },
+              { table_id: '80270', group_id: '162331', values: [{ FK_Variable: 70, Id: 9005, Nombre: 'Cataluña' }] },
+              { table_id: '80270', group_id: '162332', values: [{ FK_Variable: 345, Id: 16463, Nombre: 'General' }] },
+              { table_id: '80270', group_id: '162333', values: [{ FK_Variable: 3, Id: 83, Nombre: 'Índice' }, { FK_Variable: 3, Id: 74, Nombre: 'Variación anual' }] },
+              { table_id: '6150', group_id: '55163', values: [{ FK_Variable: 115, Id: 9, Nombre: 'Barcelona' }] },
+              { table_id: '6150', group_id: '55164', values: [{ FK_Variable: 345, Id: 16463, Nombre: 'General' }] },
+              { table_id: '76317', group_id: '156373', values: [{ FK_Variable: 240, Id: 12365, Nombre: 'Viviendas' }] },
+              { table_id: '76317', group_id: '156374', values: [{ FK_Variable: 247, Id: 12417, Nombre: 'Número de hipotecas' }] },
+              { table_id: '76317', group_id: '156375', values: [{ FK_Variable: 115, Id: 9, Nombre: 'Barcelona' }] },
+            ],
+          };
+        } else if (name === 'ine_select_multiple_table_data') {
+          payload = {
+            results: [
+              { table_id: '30824', results: [{ Nombre: 'Renta neta media por persona', Data: [{ Anyo: 2024, T3_Periodo: 'A', Valor: 26306 }, { Anyo: 2023, T3_Periodo: 'A', Valor: 24748 }] }, { Nombre: 'Renta neta media por hogar', Data: [{ Anyo: 2024, T3_Periodo: 'A', Valor: 74200 }] }] },
+              { table_id: '29005', results: [{ Nombre: 'Población', Data: [{ Anyo: 2026, T3_Periodo: 'A', Valor: 98727 }, { Anyo: 2025, T3_Periodo: 'A', Valor: 97983 }] }] },
+              { table_id: '80270', results: [{ Nombre: 'Índice', Data: [{ Anyo: 2026, T3_Periodo: 'T3', Valor: 111.7 }] }, { Nombre: 'Variación anual', Data: [{ Anyo: 2026, T3_Periodo: 'T3', Valor: 10.0 }] }] },
+              { table_id: '6150', results: [{ Nombre: 'Compraventas', Data: [{ Anyo: 2026, T3_Periodo: 'M09', Valor: 5812 }, { Anyo: 2025, T3_Periodo: 'M09', Valor: 5400 }] }] },
+              { table_id: '76317', results: [{ Nombre: 'Hipotecas', Data: [{ Anyo: 2026, T3_Periodo: 'M09', Valor: 6309 }, { Anyo: 2025, T3_Periodo: 'M09', Valor: 5100 }] }] },
+            ],
+          };
+        }
+        process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text: JSON.stringify(payload) }] } }) + '\\n');
+      });
+    `;
+
+    const logger = new ErrorLogger(() => undefined);
+    const client = new IneMcpClient(
+      {
+        command: process.execPath,
+        args: ['-e', mockServerScript],
+        timeoutMs: 5000,
+        cacheTtlSeconds: 300,
+      },
+      logger,
+    );
+
+    const santCugat = findTerritorioByCode('08205');
+    expect(santCugat).toBeDefined();
+    if (!santCugat) return;
+
+    const liveDossier = await client.getDossier(santCugat);
+    expect(liveDossier.status).toBe('ok');
+    expect(liveDossier.indicadores.length).toBe(6);
+    expect(liveDossier.trazasMcp.length).toBe(5);
+    expect(liveDossier.indicadores[4]?.variacionAnualPct).toBe(7.6);
+    expect(liveDossier.indicadores[5]?.variacionAnualPct).toBe(23.7);
+
+    const cachedDossier = await client.getDossier(santCugat);
+    expect(cachedDossier.trazasMcp.every((t) => t.status === 'cached')).toBe(true);
   });
 });

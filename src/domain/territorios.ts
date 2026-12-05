@@ -1,114 +1,87 @@
+import { MUNICIPIOS_INE_RAW } from './data/municipiosIneData.js';
+import { findProvinciaByCodigoMunicipio, PROVINCIAS_INE, type ProvinciaMeta } from './provincias.js';
 import type { Territorio } from './types.js';
 
-export const CATALOGO_TERRITORIOS: readonly Territorio[] = [
-  {
-    codigoIne: '28079',
-    municipio: 'Madrid',
-    provincia: 'Madrid',
-    comunidadAutonoma: 'Comunidad de Madrid',
-  },
-  {
-    codigoIne: '28115',
-    municipio: 'Pozuelo de Alarcón',
-    provincia: 'Madrid',
-    comunidadAutonoma: 'Comunidad de Madrid',
-  },
-  {
-    codigoIne: '08019',
-    municipio: 'Barcelona',
-    provincia: 'Barcelona',
-    comunidadAutonoma: 'Cataluña',
-  },
-  {
-    codigoIne: '08205',
-    municipio: 'Sant Cugat del Vallès',
-    provincia: 'Barcelona',
-    comunidadAutonoma: 'Cataluña',
-  },
-  {
-    codigoIne: '46250',
-    municipio: 'València',
-    provincia: 'Valencia/València',
-    comunidadAutonoma: 'Comunitat Valenciana',
-  },
-  {
-    codigoIne: '03014',
-    municipio: 'Alacant/Alicante',
-    provincia: 'Alicante/Alacant',
-    comunidadAutonoma: 'Comunitat Valenciana',
-  },
-  {
-    codigoIne: '29067',
-    municipio: 'Málaga',
-    provincia: 'Málaga',
-    comunidadAutonoma: 'Andalucía',
-  },
-  {
-    codigoIne: '29069',
-    municipio: 'Marbella',
-    provincia: 'Málaga',
-    comunidadAutonoma: 'Andalucía',
-  },
-  {
-    codigoIne: '41091',
-    municipio: 'Sevilla',
-    provincia: 'Sevilla',
-    comunidadAutonoma: 'Andalucía',
-  },
-  {
-    codigoIne: '48020',
-    municipio: 'Bilbao',
-    provincia: 'Bizkaia',
-    comunidadAutonoma: 'País Vasco',
-  },
-  {
-    codigoIne: '20069',
-    municipio: 'Donostia/San Sebastián',
-    provincia: 'Gipuzkoa',
-    comunidadAutonoma: 'País Vasco',
-  },
-  {
-    codigoIne: '50297',
-    municipio: 'Zaragoza',
-    provincia: 'Zaragoza',
-    comunidadAutonoma: 'Aragón',
-  },
-  {
-    codigoIne: '07040',
-    municipio: 'Palma',
-    provincia: 'Illes Balears',
-    comunidadAutonoma: 'Illes Balears',
-  },
-  {
-    codigoIne: '30030',
-    municipio: 'Murcia',
-    provincia: 'Murcia',
-    comunidadAutonoma: 'Región de Murcia',
-  },
-  {
-    codigoIne: '35016',
-    municipio: 'Las Palmas de Gran Canaria',
-    provincia: 'Las Palmas',
-    comunidadAutonoma: 'Canarias',
-  },
-  {
-    codigoIne: '15030',
-    municipio: 'Coruña, A',
-    provincia: 'Coruña, A',
-    comunidadAutonoma: 'Galicia',
-  },
-] as const;
+function buildCatalog(): readonly Territorio[] {
+  const result: Territorio[] = [];
+  for (const line of MUNICIPIOS_INE_RAW.split('\n')) {
+    const sep = line.indexOf('|');
+    if (sep <= 0) continue;
+    const codigoIne = line.slice(0, sep);
+    const municipio = line.slice(sep + 1);
+    const prov = findProvinciaByCodigoMunicipio(codigoIne);
+    if (!prov) continue;
+    result.push({
+      codigoIne,
+      municipio,
+      provincia: prov.provincia,
+      comunidadAutonoma: prov.comunidadAutonoma,
+    });
+  }
+  return result;
+}
+
+export const CATALOGO_TERRITORIOS: readonly Territorio[] = buildCatalog();
+
+const TERRITORIO_BY_CODE = new Map<string, Territorio>(
+  CATALOGO_TERRITORIOS.map((item) => [item.codigoIne, item]),
+);
+
+function normalizeText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
 
 export function listTerritorios(): readonly Territorio[] {
   return CATALOGO_TERRITORIOS;
 }
 
 export function findTerritorioByCode(codigoIne: string): Territorio | undefined {
-  const normalized = codigoIne.trim();
-  return CATALOGO_TERRITORIOS.find((item) => item.codigoIne === normalized);
+  return TERRITORIO_BY_CODE.get(codigoIne.trim());
 }
 
 export function listComunidadesAutonomas(): readonly string[] {
-  const unique = new Set(CATALOGO_TERRITORIOS.map((item) => item.comunidadAutonoma));
+  const unique = new Set(Object.values(PROVINCIAS_INE).map((item) => item.comunidadAutonoma));
   return Array.from(unique).sort((a, b) => a.localeCompare(b, 'es'));
+}
+
+export function listProvincias(comunidadAutonoma?: string): readonly ProvinciaMeta[] {
+  const all = Object.values(PROVINCIAS_INE);
+  const filtered = comunidadAutonoma
+    ? all.filter((item) => item.comunidadAutonoma === comunidadAutonoma)
+    : all;
+  return filtered.sort((a, b) => a.provincia.localeCompare(b.provincia, 'es'));
+}
+
+export function listMunicipiosByProvincia(provincia: string): readonly Territorio[] {
+  return CATALOGO_TERRITORIOS.filter((item) => item.provincia === provincia);
+}
+
+export function searchTerritorios(query: string, limit = 25): readonly Territorio[] {
+  const normalized = normalizeText(query);
+  if (!normalized) {
+    return [];
+  }
+  const exact: Territorio[] = [];
+  const prefix: Territorio[] = [];
+  const contains: Territorio[] = [];
+  const byProv: Territorio[] = [];
+
+  for (const item of CATALOGO_TERRITORIOS) {
+    const mun = normalizeText(item.municipio);
+    if (item.codigoIne === normalized || mun === normalized) {
+      exact.push(item);
+    } else if (item.codigoIne.startsWith(normalized) || mun.startsWith(normalized)) {
+      prefix.push(item);
+    } else if (mun.includes(normalized)) {
+      contains.push(item);
+    } else if (normalizeText(item.provincia).includes(normalized)) {
+      byProv.push(item);
+    }
+  }
+
+  return [...exact, ...prefix, ...contains, ...byProv].slice(0, limit);
 }

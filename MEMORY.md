@@ -15,12 +15,12 @@
 - **Destino futuro de despliegue:** VPS propio de Martín en **Euronodes** (en servicio/puerto/subdominio aislado sin tocar *Auditor Alfred*, solo tras validar 100% en local con instancia real de `es-ine/mcp` y con aprobación explícita).
 
 ## Estado Actual y Próximos Pasos
-- **Estado actual:** Bootstrap completo + arnés ITV 7/7 APTO + commit inicial + repositorio público `20Luisma/pulso-ine-mcp` en GitHub.
+- **Estado actual:** Catálogo oficial completo de **8.192 municipios de España** (52 provincias, 19 CCAA) + buscador rápido + **integración 100% en vivo con `es-ine/mcp`** (pasos 1–5 completos contra tablas vigentes `30824`, `29005`, `80270`, `6150`, `76317` con variación interanual real `nult=13` en series mensuales, cuota hipotecaria orientativa 30 % e Inspector MCP colapsado por defecto). Entorno Python `es-ine/mcp` ubicado en `/Users/admin/.local/share/pulso-ine-mcp-venv` (fuera de iCloud Desktop).
 - **Próximos pasos:**
-  1. Clonar/levantar `github.com/es-ine/mcp` en local (`uv` o virtualenv Python `>= 3.11`) y completar los pasos 3-5 de `IneMcpClient.ts` (extracción en vivo de ADRH, DPOP, IPV, ETDP e HPT desde INEbase real).
-  2. Validar la Ficha de Zona Oficial y el Inspector MCP en modo `INE_DATA_MODE=mcp` en local con datos reales del INE.
-  3. Preparar `bin/deploy.sh` y servicio aislado para despliegue en VPS Euronodes (sin tocar *Auditor Alfred*) cuando Martín lo apruebe.
+  1. Mergear PR (`Closes #1`) tras CI en verde en GitHub Actions.
+  2. Preparar `bin/deploy.sh` y servicio/puerto aislado para despliegue en VPS Euronodes (sin tocar *Auditor Alfred*) cuando Martín lo apruebe.
 
 ## Historial de Sesiones
 - **2026-12-05 (Bootstrap documental):** Definición del producto con Martín y creación de la estructura base en `/Users/admin/Desktop/Proyectos/pulso-ine-mcp`.
-- **2026-12-05 (Bootstrap técnico + ITV 7/7 APTO):** Inspección del código real de `github.com/es-ine/mcp`, redacción de `ADR-001`, implementación Clean Architecture (`src/domain`, `src/application`, `src/infrastructure`, `src/interfaces/web`), UI institucional clara (`public/`), tests Vitest (87.7% cobertura) + Playwright E2E, `README.md`/`README.en.md`, verificación **ITV 7/7 APTO** y publicación en `20Luisma/pulso-ine-mcp`.
+- **2026-12-05 (Bootstrap técnico + ITV 7/7 APTO):** Inspección del código real de `github.com/es-ine/mcp`, redacción de `ADR-001`, implementación Clean Architecture, UI institucional clara, tests Vitest (87.7% cobertura) + Playwright E2E, `README.md`/`README.en.md`, verificación **ITV 7/7 APTO** y publicación en `20Luisma/pulso-ine-mcp`.
+- **2026-12-05 (Catálogo 8.192 municipios + MCP INE en vivo):** Integración de los 8.192 municipios oficiales desde `servicios.ine.es`, buscador rápido, transporte `StdioMcpSession` JSON-RPC 2.0, pasos 1–5 en vivo con tablas vigentes (`30824`, `29005`, `80270`, `6150`, `76317`), variación interanual real (`nult=13`), cuota orientativa 30 % e Inspector MCP colapsado.
