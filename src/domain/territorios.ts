@@ -65,18 +65,23 @@ export function searchTerritorios(query: string, limit = 25): readonly Territori
   if (!normalized) {
     return [];
   }
-  const matches: Territorio[] = [];
+  const exact: Territorio[] = [];
+  const prefix: Territorio[] = [];
+  const contains: Territorio[] = [];
+  const byProv: Territorio[] = [];
+
   for (const item of CATALOGO_TERRITORIOS) {
-    if (
-      item.codigoIne.startsWith(normalized) ||
-      normalizeText(item.municipio).includes(normalized) ||
-      normalizeText(item.provincia).includes(normalized)
-    ) {
-      matches.push(item);
-      if (matches.length >= limit) {
-        break;
-      }
+    const mun = normalizeText(item.municipio);
+    if (item.codigoIne === normalized || mun === normalized) {
+      exact.push(item);
+    } else if (item.codigoIne.startsWith(normalized) || mun.startsWith(normalized)) {
+      prefix.push(item);
+    } else if (mun.includes(normalized)) {
+      contains.push(item);
+    } else if (normalizeText(item.provincia).includes(normalized)) {
+      byProv.push(item);
     }
   }
-  return matches;
+
+  return [...exact, ...prefix, ...contains, ...byProv].slice(0, limit);
 }
