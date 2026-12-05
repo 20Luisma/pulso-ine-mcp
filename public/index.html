@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pulso Inmobiliario INE — Ficha de Zona Oficial</title>
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#contenido-principal">Saltar al contenido principal</a>
+
+  <header class="inst-header" role="banner">
+    <div class="inst-accent-bar" aria-hidden="true"></div>
+    <div class="container inst-header-inner">
+      <div class="inst-brand">
+        <span class="inst-seal" aria-hidden="true">INE · MCP</span>
+        <div>
+          <p class="inst-org">Consulta Oficial de Estadística Territorial · España</p>
+          <h1 class="inst-title">Pulso Inmobiliario INE</h1>
+        </div>
+      </div>
+      <div class="inst-status-box" aria-live="polite">
+        <span class="status-label">Estado de conexión</span>
+        <span id="connection-badge" class="badge badge-neutral">Verificando...</span>
+      </div>
+    </div>
+  </header>
+
+  <main id="contenido-principal" class="container main-content">
+    <section class="panel selector-panel" aria-labelledby="titulo-selector">
+      <div class="panel-header">
+        <div>
+          <h2 id="titulo-selector" class="panel-title">Selección de ámbito territorial</h2>
+          <p class="panel-subtitle">
+            Genera una Ficha de Zona Oficial con indicadores verificables de INEbase. Sin registro ni datos personales.
+          </p>
+        </div>
+      </div>
+
+      <form id="territorio-form" class="selector-grid" novalidate>
+        <div class="form-field">
+          <label for="ccaa-select">Comunidad Autónoma</label>
+          <select id="ccaa-select" name="ccaa" required>
+            <option value="">Cargando comunidades...</option>
+          </select>
+        </div>
+
+        <div class="form-field">
+          <label for="provincia-select">Provincia</label>
+          <select id="provincia-select" name="provincia" required>
+            <option value="">Selecciona comunidad</option>
+          </select>
+        </div>
+
+        <div class="form-field">
+          <label for="municipio-select">Municipio (Código INE)</label>
+          <select id="municipio-select" name="municipio" required>
+            <option value="">Selecciona provincia</option>
+          </select>
+        </div>
+
+        <div class="form-actions">
+          <button type="submit" id="consultar-btn" class="btn btn-primary">
+            Consultar Ficha Oficial
+          </button>
+          <button type="button" id="imprimir-btn" class="btn btn-secondary">
+            Imprimir / PDF
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <div id="aviso-banner" class="notice-box" role="status" hidden></div>
+    <div id="error-banner" class="error-box" role="alert" hidden></div>
+
+    <section id="ficha-section" class="panel" aria-labelledby="titulo-ficha" hidden>
+      <div class="ficha-header">
+        <div>
+          <p class="ficha-kicker">FICHA DE ZONA OFICIAL · FUENTE INEBASE</p>
+          <h2 id="titulo-ficha" class="ficha-heading">—</h2>
+          <p id="ficha-meta" class="ficha-meta">—</p>
+        </div>
+        <div class="ficha-code-box">
+          <span class="code-label">Código INE</span>
+          <strong id="ficha-codigo" class="code-value">00000</strong>
+        </div>
+      </div>
+
+      <p id="ficha-resumen" class="executive-summary"></p>
+
+      <div class="indicators-group">
+        <h3 class="group-title">Indicadores a nivel municipio</h3>
+        <div id="indicadores-municipio" class="cards-grid"></div>
+      </div>
+
+      <div class="indicators-group">
+        <h3 class="group-title">Indicadores de mercado inmobiliario (Provincia / CCAA)</h3>
+        <div id="indicadores-mercado" class="cards-grid"></div>
+      </div>
+    </section>
+
+    <section id="inspector-section" class="panel inspector-panel" aria-labelledby="titulo-inspector" hidden>
+      <details open>
+        <summary id="titulo-inspector" class="inspector-summary">
+          Inspector MCP en vivo — Registro auditable de llamadas a <code>es-ine/mcp</code>
+        </summary>
+        <p class="panel-subtitle inspector-desc">
+          Secuencia obligatoria de 5 pasos verificada por el servidor oficial del INE (<code>FlowState</code>).
+        </p>
+        <div class="table-wrap">
+          <table class="audit-table">
+            <thead>
+              <tr>
+                <th scope="col">Paso</th>
+                <th scope="col">Herramienta MCP</th>
+                <th scope="col">Parámetros</th>
+                <th scope="col">Latencia</th>
+                <th scope="col">Estado</th>
+                <th scope="col">Detalle / Trazabilidad</th>
+              </tr>
+            </thead>
+            <tbody id="inspector-tbody"></tbody>
+          </table>
+        </div>
+      </details>
+    </section>
+  </main>
+
+  <footer class="inst-footer" role="contentinfo">
+    <div class="container footer-inner">
+      <p>
+        <strong>Pulso Inmobiliario INE</strong> · Datos públicos oficiales del Instituto Nacional de Estadística (INE) mediante Model Context Protocol (<code>es-ine/mcp</code>).
+      </p>
+      <p class="footer-note">
+        Herramienta informativa de código abierto. Cero datos personales almacenados.
+      </p>
+    </div>
+  </footer>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

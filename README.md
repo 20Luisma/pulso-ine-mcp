@@ -1,0 +1,49 @@
+# Pulso Inmobiliario INE (`pulso-ine-mcp`)
+
+> **Español** · [English](README.en.md)
+
+[![CI](https://github.com/20Luisma/pulso-ine-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/20Luisma/pulso-ine-mcp/actions/workflows/ci.yml)
+[![Node.js](https://img.shields.io/badge/Node.js-20%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![MCP](https://img.shields.io/badge/MCP-es--ine%2Fmcp-003366)](https://github.com/es-ine/mcp)
+
+**Ficha de Zona Oficial para inmobiliarias, tasadores e inversores en España**, conectada al servidor **Model Context Protocol (MCP)** oficial del Instituto Nacional de Estadística ([`es-ine/mcp`](https://github.com/es-ine/mcp)).
+
+**100% basado en datos públicos oficiales · Cero datos personales del usuario · Cero claves de pago.**
+
+## Qué resuelve
+Permite consultar indicadores oficiales verificables del INE por **Comunidad Autónoma, Provincia y Municipio**, con diseño institucional claro preparado para impresión/PDF y un **Inspector MCP en vivo** que audita cada paso del protocolo:
+
+- **Nivel Municipio:** renta neta media por persona y por hogar (*ADRH — Operación `353`*) y población oficial (*Padrón Municipal — Operación `22`*).
+- **Nivel Provincia / CCAA:** Índice de Precios de la Vivienda (*IPV — Operación `15`*), compraventas de viviendas (*ETDP — Operación `7`*) e hipotecas constituidas (*HPT — Operación `40`*).
+- **Inspector MCP en vivo:** muestra la secuencia obligatoria de 5 pasos de `es-ine/mcp` (`ine_select_operation` → `ine_select_multiple_tables` → `ine_select_multiple_table_groups` → `ine_select_multiple_values` → `ine_select_multiple_table_data`), su latencia y los enlaces directos a INEbase.
+
+## Ejecución local en 1 línea (macOS / Linux)
+Requisitos: Node.js `>= 20` LTS.
+
+```bash
+npm install && npm run dev
+```
+
+Abre `http://127.0.0.1:4180` en el navegador. Por defecto arranca en modo determinista local (`INE_DATA_MODE=stub`) para pruebas sin red.
+
+### Conexión en vivo con `es-ine/mcp`
+Copia `.env.example` a `.env` y configura tu instancia local del servidor oficial del INE:
+
+```bash
+cp .env.example .env
+# Edita .env con INE_DATA_MODE=mcp y la ruta de tu clon de github.com/es-ine/mcp
+```
+
+## Calidad y pruebas (Arnés ITV 7/7)
+```bash
+npm run typecheck      # TypeScript strict (tsc --noEmit)
+npm run test:coverage  # Vitest con umbral mínimo >= 75%
+npm run test:e2e       # Playwright E2E + caminos negativos 400/404
+npm run audit:deps     # 0 vulnerabilidades (moderate+)
+```
+
+## Documentación técnica
+- [AGENTS.md](AGENTS.md) — Arquitectura Clean Architecture, Design System institucional y reglas técnicas.
+- [docs/adr/ADR-001-integracion-mcp-ine.md](docs/adr/ADR-001-integracion-mcp-ine.md) — Decisión técnica de integración con `es-ine/mcp` y flujo de 5 pasos.
+- [MEMORY.md](MEMORY.md) — Estado del proyecto y hoja de ruta.

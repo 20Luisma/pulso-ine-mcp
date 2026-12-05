@@ -1,0 +1,121 @@
+import { readFile } from 'node:fs/promises';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { extname, normalize, resolve } from 'node:path';
+import {
+  DomainValidationError,
+  GetMunicipioDossier,
+  TerritorioNotFoundError,
+} from '../../application/GetMunicipioDossier.js';
+import { ListTerritorios } from '../../application/ListTerritorios.js';
+import type { IneDataClient } from '../../domain/types.js';
+import type { ErrorLogger } from '../../infrastructure/ErrorLogger.js';
+import { applySecurityHeaders, sendJson } from './httpHeaders.js';
+
+export interface AppServerOptions {
+  readonly dataClient: IneDataClient;
+  readonly logger: ErrorLogger;
+  readonly publicDir: string;
+}
+
+const MIME_TYPES: Readonly<Record<string, string>> = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+};
+
+export function createAppServer(options: AppServerOptions): Server {
+  const { dataClient, logger, publicDir } = options;
+  const resolvedPublicDir = resolve(publicDir);
+  const listTerritorios = new ListTerritorios();
+  const getDossier = new GetMunicipioDossier(dataClient);
+
+  const handleRequest = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    const method = req.method ?? 'GET';
+    if (method !== 'GET' && method !== 'HEAD') {
+      sendJson(res, 405, { error: 'Método HTTP no permitido. Solo se admiten consultas GET.' });
+      return;
+    }
+
+    const parsedUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
+    const pathname = parsedUrl.pathname;
+
+    if (pathname === '/api/health') {
+      const health = await dataClient.healthCheck();
+      sendJson(res, health.ok ? 200 : 503, {
+        status: health.ok ? 'ok' : 'degraded',
+        mode: health.mode,
+        detail: health.detail,
+        timestamp: new Date().toISOString(),
+      });
+      return;
+    }
+
+    if (pathname === '/api/territorios') {
+      sendJson(res, 200, listTerritorios.execute());
+      return;
+    }
+
+    if (pathname === '/api/dossier') {
+      const municipio = parsedUrl.searchParams.get('municipio') ?? '';
+      try {
+        const dossier = await getDossier.execute(municipio);
+        sendJson(res, 200, dossier);
+      } catch (err) {
+        if (err instanceof DomainValidationError || err instanceof TerritorioNotFoundError) {
+          sendJson(res, err.statusCode, { error: err.message });
+          return;
+        }
+        logger.error('Error inesperado generando ficha territorial', err, { municipio });
+        sendJson(res, 500, { error: 'Error interno al consultar los indicadores oficiales.' });
+      }
+      return;
+    }
+
+    if (pathname.startsWith('/api/')) {
+      sendJson(res, 404, { error: `Ruta API no encontrada: ${pathname}` });
+      return;
+    }
+
+    await serveStaticFile(pathname, resolvedPublicDir, res);
+  };
+
+  return createServer((req, res) => {
+    void handleRequest(req, res).catch((err) => {
+      logger.error('Error crítico en manejador HTTP', err);
+      if (!res.headersSent) {
+        sendJson(res, 500, { error: 'Error interno del servidor.' });
+      }
+    });
+  });
+}
+
+async function serveStaticFile(
+  pathname: string,
+  resolvedPublicDir: string,
+  res: ServerResponse,
+): Promise<void> {
+  const relativePath = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
+  const normalized = normalize(relativePath);
+  const fullPath = resolve(resolvedPublicDir, normalized);
+
+  if (!fullPath.startsWith(resolvedPublicDir)) {
+    sendJson(res, 403, { error: 'Acceso denegado.' });
+    return;
+  }
+
+  try {
+    const content = await readFile(fullPath);
+    const mimeType = MIME_TYPES[extname(fullPath)] ?? 'application/octet-stream';
+    applySecurityHeaders(res);
+    res.writeHead(200, { 'Content-Type': mimeType });
+    res.end(content);
+  } catch {
+    applySecurityHeaders(res);
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Recurso no encontrado (404).');
+  }
+}

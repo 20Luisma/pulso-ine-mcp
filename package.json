@@ -1,0 +1,32 @@
+{
+  "name": "pulso-ine-mcp",
+  "version": "0.1.0",
+  "private": false,
+  "description": "Ficha de Zona Oficial para inmobiliarias e inversores en España conectada en tiempo real al servidor MCP oficial del INE (es-ine/mcp).",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "dev": "tsx src/interfaces/web/main.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/interfaces/web/main.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:e2e": "playwright test",
+    "audit:deps": "npm audit --audit-level=moderate"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.25.2"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.58.2",
+    "@types/node": "^22.13.10",
+    "@vitest/coverage-v8": "^5.1.2",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,43 @@
+# Pulso Inmobiliario INE (`pulso-ine-mcp`)
+
+> [Español](README.md) · **English**
+
+[![CI](https://github.com/20Luisma/pulso-ine-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/20Luisma/pulso-ine-mcp/actions/workflows/ci.yml)
+[![Node.js](https://img.shields.io/badge/Node.js-20%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![MCP](https://img.shields.io/badge/MCP-es--ine%2Fmcp-003366)](https://github.com/es-ine/mcp)
+
+**Official Area Dossier for real estate agencies, appraisers, and investors in Spain**, connected to the official **Model Context Protocol (MCP)** server of Spain's National Statistics Institute ([`es-ine/mcp`](https://github.com/es-ine/mcp)).
+
+**100% official public statistics · Zero user personal data · Zero paid API keys.**
+
+## What it does
+Generates a print-ready **Official Area Dossier** by **Autonomous Community, Province, and Municipality** with direct INEbase verification links and a live **MCP Inspector**:
+
+- **Municipality level:** average net income per person and per household (*ADRH — Operation `353`*) and official municipal population (*DPOP — Operation `22`*).
+- **Province / Region level:** Housing Price Index (*IPV — Operation `15`*), housing sales (*ETDP — Operation `7`*), and new mortgages (*HPT — Operation `40`*).
+- **Live MCP Inspector:** audits the mandatory 5-step `es-ine/mcp` workflow (`ine_select_operation` → `ine_select_multiple_tables` → `ine_select_multiple_table_groups` → `ine_select_multiple_values` → `ine_select_multiple_table_data`), latency in ms, and direct INEbase table links.
+
+## One-line local run (macOS / Linux)
+Requirements: Node.js `>= 20` LTS.
+
+```bash
+npm install && npm run dev
+```
+
+Open `http://127.0.0.1:4180` in your browser. By default it runs in deterministic offline mode (`INE_DATA_MODE=stub`).
+
+### Live connection to `es-ine/mcp`
+Copy `.env.example` to `.env` and point `INE_DATA_MODE=mcp` to your local clone of `github.com/es-ine/mcp` (supports both `stdio` and `streamable-http` transports).
+
+## Quality & Testing (7-Station Gate)
+```bash
+npm run typecheck      # TypeScript strict (tsc --noEmit)
+npm run test:coverage  # Vitest with >= 75% coverage threshold
+npm run test:e2e       # Playwright E2E + 400/404 negative paths
+npm run audit:deps     # 0 vulnerabilities (moderate+)
+```
+
+## Documentation
+- [AGENTS.md](AGENTS.md) — Clean Architecture, institutional Design System, and engineering rules.
+- [docs/adr/ADR-001-integracion-mcp-ine.md](docs/adr/ADR-001-integracion-mcp-ine.md) — Architecture decision record for `es-ine/mcp` integration.

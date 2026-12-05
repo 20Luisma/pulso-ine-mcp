@@ -1,0 +1,43 @@
+name: CI — Pulso Inmobiliario INE
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  quality-gate:
+    name: Typecheck, Tests, Coverage, E2E y Seguridad
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Análisis estático de tipos (TypeScript strict)
+        run: npm run typecheck
+
+      - name: Compilar proyecto
+        run: npm run build
+
+      - name: Tests unitarios y cobertura (>= 75%)
+        run: npm run test:coverage
+
+      - name: Instalar navegador Chromium para Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Tests E2E (Playwright)
+        run: npm run test:e2e
+
+      - name: Auditoría de vulnerabilidades (0 CVEs moderate+)
+        run: npm run audit:deps
