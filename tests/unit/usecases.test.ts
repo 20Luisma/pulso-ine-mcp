@@ -36,10 +36,18 @@ describe('Application: casos de uso y observabilidad', () => {
     await expect(useCase.execute('99999')).rejects.toBeInstanceOf(TerritorioNotFoundError);
   });
 
-  it('lista el catálogo completo de territorios', () => {
-    const result = new ListTerritorios().execute();
-    expect(result.total).toBe(result.territorios.length);
-    expect(result.comunidades.length).toBeGreaterThan(0);
+  it('lista el catálogo completo y soporta filtros por provincia y búsqueda', () => {
+    const useCase = new ListTerritorios();
+    const base = useCase.execute();
+    expect(base.total).toBeGreaterThan(8000);
+    expect(base.comunidades.length).toBe(19);
+    expect(base.provincias.length).toBe(52);
+
+    const byProv = useCase.execute({ provincia: 'Barcelona' });
+    expect(byProv.territorios.length).toBeGreaterThan(300);
+
+    const byQuery = useCase.execute({ q: 'Sant Cugat' });
+    expect(byQuery.territorios.some((item) => item.codigoIne === '08205')).toBe(true);
   });
 
   it('emite logs JSON estructurados fail-safe sin romper ante fallos del sink', () => {

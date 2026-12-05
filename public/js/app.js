@@ -1,7 +1,11 @@
+const searchInput = document.getElementById('buscar-municipio');
+const searchResults = document.getElementById('search-results');
+const totalMunicipiosEl = document.getElementById('total-municipios');
 const ccaaSelect = document.getElementById('ccaa-select');
 const provinciaSelect = document.getElementById('provincia-select');
 const municipioSelect = document.getElementById('municipio-select');
 const form = document.getElementById('territorio-form');
+const consultarBtn = document.getElementById('consultar-btn');
 const printBtn = document.getElementById('imprimir-btn');
 const connectionBadge = document.getElementById('connection-badge');
 const avisoBanner = document.getElementById('aviso-banner');
@@ -9,7 +13,8 @@ const errorBanner = document.getElementById('error-banner');
 const fichaSection = document.getElementById('ficha-section');
 const inspectorSection = document.getElementById('inspector-section');
 
-let territorios = [];
+let provinciasCatalog = [];
+let searchTimer = null;
 
 function clearElement(el) {
   while (el.firstChild) {
@@ -37,29 +42,46 @@ function hideError() {
   errorBanner.hidden = true;
 }
 
-function updateProvincias() {
-  const ccaa = ccaaSelect.value;
-  const provincias = Array.from(
-    new Set(territorios.filter((t) => t.comunidadAutonoma === ccaa).map((t) => t.provincia)),
-  ).sort((a, b) => a.localeCompare(b, 'es'));
+async function loadMunicipiosForProvincia(provincia, selectedCodigoIne = null) {
+  municipioSelect.disabled = true;
+  clearElement(municipioSelect);
+  const loadingOpt = document.createElement('option');
+  loadingOpt.value = '';
+  loadingOpt.textContent = `Cargando municipios de ${provincia}...`;
+  municipioSelect.appendChild(loadingOpt);
 
-  populateSelect(provinciaSelect, provincias, (p) => p, (p) => p);
-  updateMunicipios();
-}
-
-function updateMunicipios() {
-  const ccaa = ccaaSelect.value;
-  const provincia = provinciaSelect.value;
-  const municipios = territorios
-    .filter((t) => t.comunidadAutonoma === ccaa && t.provincia === provincia)
-    .sort((a, b) => a.municipio.localeCompare(b.municipio, 'es'));
-
+  const res = await fetch(`/api/territorios?provincia=${encodeURIComponent(provincia)}`);
+  if (!res.ok) {
+    municipioSelect.disabled = false;
+    showError('No se pudieron cargar los municipios de la provincia seleccionada.');
+    return;
+  }
+  const data = await res.json();
   populateSelect(
     municipioSelect,
-    municipios,
+    data.territorios,
     (m) => `${m.municipio} (${m.codigoIne})`,
     (m) => m.codigoIne,
   );
+  if (selectedCodigoIne) {
+    municipioSelect.value = selectedCodigoIne;
+  }
+  municipioSelect.disabled = false;
+}
+
+async function updateProvincias(selectedProvincia = null, selectedCodigoIne = null) {
+  const ccaa = ccaaSelect.value;
+  const provincias = provinciasCatalog
+    .filter((p) => p.comunidadAutonoma === ccaa)
+    .map((p) => p.provincia);
+
+  populateSelect(provinciaSelect, provincias, (p) => p, (p) => p);
+  if (selectedProvincia) {
+    provinciaSelect.value = selectedProvincia;
+  }
+  if (provinciaSelect.value) {
+    await loadMunicipiosForProvincia(provinciaSelect.value, selectedCodigoIne);
+  }
 }
 
 function createIndicatorCard(indicador) {
@@ -187,6 +209,10 @@ function renderDossier(dossier) {
 
 async function fetchDossier(codigoIne) {
   hideError();
+  if (consultarBtn) {
+    consultarBtn.disabled = true;
+    consultarBtn.textContent = 'Consultando INEbase...';
+  }
   try {
     const response = await fetch(`/api/dossier?municipio=${encodeURIComponent(codigoIne)}`);
     const data = await response.json();
@@ -197,7 +223,55 @@ async function fetchDossier(codigoIne) {
     renderDossier(data);
   } catch {
     showError('Error de red al consultar el servidor local.');
+  } finally {
+    if (consultarBtn) {
+      consultarBtn.disabled = false;
+      consultarBtn.textContent = 'Consultar Ficha Oficial';
+    }
   }
+}
+
+async function handleSearchQuery(query) {
+  const trimmed = query.trim();
+  if (trimmed.length < 2) {
+    searchResults.hidden = true;
+    clearElement(searchResults);
+    return;
+  }
+  const res = await fetch(`/api/territorios?q=${encodeURIComponent(trimmed)}`);
+  if (!res.ok) return;
+  const data = await res.json();
+  clearElement(searchResults);
+
+  if (data.territorios.length === 0) {
+    searchResults.hidden = true;
+    return;
+  }
+
+  for (const item of data.territorios) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'search-result-btn';
+    btn.setAttribute('role', 'option');
+
+    const nameSpan = document.createElement('span');
+    nameSpan.textContent = `${item.municipio} (${item.provincia})`;
+
+    const metaSpan = document.createElement('span');
+    metaSpan.className = 'search-result-meta';
+    metaSpan.textContent = item.codigoIne;
+
+    btn.append(nameSpan, metaSpan);
+    btn.addEventListener('click', async () => {
+      searchResults.hidden = true;
+      searchInput.value = `${item.municipio} (${item.codigoIne})`;
+      ccaaSelect.value = item.comunidadAutonoma;
+      await updateProvincias(item.provincia, item.codigoIne);
+      await fetchDossier(item.codigoIne);
+    });
+    searchResults.appendChild(btn);
+  }
+  searchResults.hidden = false;
 }
 
 async function init() {
@@ -207,8 +281,10 @@ async function init() {
       fetch('/api/territorios'),
     ]);
 
+    let activeMode = 'stub';
     if (healthRes.ok) {
       const health = await healthRes.json();
+      activeMode = health.mode;
       connectionBadge.textContent =
         health.mode === 'mcp' ? 'MCP INE en vivo' : 'Modo Stub (Local)';
       connectionBadge.className =
@@ -221,11 +297,16 @@ async function init() {
     }
 
     const catalog = await terrRes.json();
-    territorios = catalog.territorios;
-    populateSelect(ccaaSelect, catalog.comunidades, (c) => c, (c) => c);
-    updateProvincias();
+    provinciasCatalog = catalog.provincias;
+    if (totalMunicipiosEl && typeof catalog.total === 'number') {
+      totalMunicipiosEl.textContent = catalog.total.toLocaleString('es-ES');
+    }
 
-    if (municipioSelect.value) {
+    populateSelect(ccaaSelect, catalog.comunidades, (c) => c, (c) => c);
+    ccaaSelect.value = 'Comunidad de Madrid';
+    await updateProvincias('Madrid', '28079');
+
+    if (activeMode === 'stub' && municipioSelect.value) {
       await fetchDossier(municipioSelect.value);
     }
   } catch {
@@ -235,8 +316,17 @@ async function init() {
   }
 }
 
-ccaaSelect.addEventListener('change', updateProvincias);
-provinciaSelect.addEventListener('change', updateMunicipios);
+ccaaSelect.addEventListener('change', () => void updateProvincias());
+provinciaSelect.addEventListener('change', () => void loadMunicipiosForProvincia(provinciaSelect.value));
+searchInput.addEventListener('input', () => {
+  if (searchTimer) clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => void handleSearchQuery(searchInput.value), 180);
+});
+document.addEventListener('click', (event) => {
+  if (!searchResults.contains(event.target) && event.target !== searchInput) {
+    searchResults.hidden = true;
+  }
+});
 form.addEventListener('submit', (event) => {
   event.preventDefault();
   if (municipioSelect.value) {

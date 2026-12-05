@@ -55,7 +55,16 @@ export function createAppServer(options: AppServerOptions): Server {
     }
 
     if (pathname === '/api/territorios') {
-      sendJson(res, 200, listTerritorios.execute());
+      const provincia = parsedUrl.searchParams.get('provincia')?.trim();
+      const q = parsedUrl.searchParams.get('q')?.trim();
+      sendJson(
+        res,
+        200,
+        listTerritorios.execute({
+          ...(provincia ? { provincia } : {}),
+          ...(q ? { q } : {}),
+        }),
+      );
       return;
     }
 

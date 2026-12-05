@@ -1,4 +1,5 @@
 node_modules/
+.venv-ine-mcp/
 dist/
 coverage/
 playwright-report/

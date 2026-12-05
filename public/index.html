@@ -39,6 +39,19 @@
       </div>
 
       <form id="territorio-form" class="selector-grid" novalidate>
+        <div class="form-field form-field-full">
+          <label for="buscar-municipio">Búsqueda rápida en toda España (<span id="total-municipios">8.192</span> municipios oficiales INE)</label>
+          <div class="search-row">
+            <input
+              id="buscar-municipio"
+              type="search"
+              placeholder="Escribe un municipio o código INE (ej. Sant Cugat, Hospitalet, Marbella, 28079)..."
+              autocomplete="off"
+            >
+            <div id="search-results" class="search-results" role="listbox" aria-label="Resultados de municipios" hidden></div>
+          </div>
+        </div>
+
         <div class="form-field">
           <label for="ccaa-select">Comunidad Autónoma</label>
           <select id="ccaa-select" name="ccaa" required>
@@ -101,9 +114,9 @@
     </section>
 
     <section id="inspector-section" class="panel inspector-panel" aria-labelledby="titulo-inspector" hidden>
-      <details open>
+      <details>
         <summary id="titulo-inspector" class="inspector-summary">
-          Inspector MCP en vivo — Registro auditable de llamadas a <code>es-ine/mcp</code>
+          Auditoría técnica: ver trazabilidad de llamadas MCP al INE (5 pasos verificados)
         </summary>
         <p class="panel-subtitle inspector-desc">
           Secuencia obligatoria de 5 pasos verificada por el servidor oficial del INE (<code>FlowState</code>).
