@@ -50,7 +50,7 @@ async function loadMunicipiosForProvincia(provincia, selectedCodigoIne = null) {
   loadingOpt.textContent = `Cargando municipios de ${provincia}...`;
   municipioSelect.appendChild(loadingOpt);
 
-  const res = await fetch(`/api/territorios?provincia=${encodeURIComponent(provincia)}`);
+  const res = await fetch(`api/territorios?provincia=${encodeURIComponent(provincia)}`);
   if (!res.ok) {
     municipioSelect.disabled = false;
     showError('No se pudieron cargar los municipios de la provincia seleccionada.');
@@ -214,7 +214,7 @@ async function fetchDossier(codigoIne) {
     consultarBtn.textContent = 'Consultando INEbase...';
   }
   try {
-    const response = await fetch(`/api/dossier?municipio=${encodeURIComponent(codigoIne)}`);
+    const response = await fetch(`api/dossier?municipio=${encodeURIComponent(codigoIne)}`);
     const data = await response.json();
     if (!response.ok) {
       showError(data.error ?? 'No se pudo obtener la ficha oficial.');
@@ -238,7 +238,7 @@ async function handleSearchQuery(query) {
     clearElement(searchResults);
     return;
   }
-  const res = await fetch(`/api/territorios?q=${encodeURIComponent(trimmed)}`);
+  const res = await fetch(`api/territorios?q=${encodeURIComponent(trimmed)}`);
   if (!res.ok) return;
   const data = await res.json();
   clearElement(searchResults);
@@ -277,8 +277,8 @@ async function handleSearchQuery(query) {
 async function init() {
   try {
     const [healthRes, terrRes] = await Promise.all([
-      fetch('/api/health'),
-      fetch('/api/territorios'),
+      fetch('api/health'),
+      fetch('api/territorios'),
     ]);
 
     let activeMode = 'stub';
