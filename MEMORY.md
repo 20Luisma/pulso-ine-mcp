@@ -15,10 +15,10 @@
 - **Destino futuro de despliegue:** VPS propio de Martín en **Euronodes** (en servicio/puerto/subdominio aislado sin tocar *Auditor Alfred*, solo tras validar 100% en local con instancia real de `es-ine/mcp` y con aprobación explícita).
 
 ## Estado Actual y Próximos Pasos
-- **Estado actual:** Catálogo oficial completo de **8.192 municipios de España** (52 provincias, 19 CCAA) + buscador rápido + **integración 100% en vivo con `es-ine/mcp`** (pasos 1–5 completos contra tablas vigentes `30824`, `29005`, `80270`, `6150`, `76317` con variación interanual real `nult=13` en series mensuales, cuota hipotecaria orientativa 30 % e Inspector MCP colapsado por defecto). Entorno Python `es-ine/mcp` ubicado en `/Users/admin/.local/share/pulso-ine-mcp-venv` (fuera de iCloud Desktop).
+- **Estado actual:** Desplegado en el VPS de Euronodes en `/opt/pulso-ine-mcp` bajo PM2 (`pulso-ine-mcp`, puerto `4180`, 100 % aislado de *Auditor Alfred* en `/var/www/setup_Agents` y puertos `3000`/`3001+`), con su propio virtualenv Python `es-ine/mcp` y HTTP 200 verificado en `127.0.0.1:4180/api/health`. Tag estable `v-estable-2026-12-05` en GitHub.
 - **Próximos pasos:**
-  1. Mergear PR (`Closes #1`) tras CI en verde en GitHub Actions.
-  2. Preparar `bin/deploy.sh` y servicio/puerto aislado para despliegue en VPS Euronodes (sin tocar *Auditor Alfred*) cuando Martín lo apruebe.
+  1. Crear registro DNS `A` para el subdominio `pulso.creawebes.com` (o `ine.creawebes.com`) apuntando a la IP del VPS de Euronodes.
+  2. Crear bloque aislado en Nginx (`/etc/nginx/sites-available/pulso.creawebes.com` -> `127.0.0.1:4180`) + certificado HTTPS automático con `certbot --nginx` y verificar HTTP 200 público por HTTPS.
 
 ## Historial de Sesiones
 - **2026-12-05 (Bootstrap documental):** Definición del producto con Martín y creación de la estructura base en `/Users/admin/Desktop/Proyectos/pulso-ine-mcp`.
