@@ -104,14 +104,19 @@ function parseTableSeriesIndicator(
     ? tableResult.results.find((s) => config.seriesMatcher?.(normalizeIneName(s.Nombre ?? '')) ?? false)
     : tableResult.results[0];
 
-  const points = (series?.Data ?? []).filter((p) => typeof p.Valor === 'number');
+  const points: readonly IneRawDataPoint[] = (series?.Data ?? []).filter(
+    (p: IneRawDataPoint) => typeof p.Valor === 'number',
+  );
   const latest = points[0];
   if (!latest || typeof latest.Valor !== 'number') {
     return undefined;
   }
+  const latestYear = latest.Anyo;
   const samePeriodLastYear =
-    latest.Anyo !== undefined
-      ? points.find((p) => p.Anyo === latest.Anyo! - 1 && p.T3_Periodo === latest.T3_Periodo)
+    latestYear !== undefined
+      ? points.find(
+          (p: IneRawDataPoint) => p.Anyo === latestYear - 1 && p.T3_Periodo === latest.T3_Periodo,
+        )
       : undefined;
   const prev =
     samePeriodLastYear ??
