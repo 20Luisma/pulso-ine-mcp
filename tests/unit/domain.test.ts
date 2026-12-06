@@ -56,9 +56,12 @@ describe('Domain: territorios y métricas', () => {
     const emptySummary = buildExecutiveSummary(madrid, []);
     expect(emptySummary).toBe('Ficha oficial de Madrid (Madrid, Comunidad de Madrid).');
 
+    const ipv = dossier.indicadores.find((item) => item.id === 'ipv-general');
+    expect(ipv).toBeDefined();
+    if (!ipv) return;
     const negSummary = buildExecutiveSummary(madrid, [
       {
-        ...dossier.indicadores[3]!,
+        ...ipv,
         variacionAnualPct: -2.4,
       },
     ]);
