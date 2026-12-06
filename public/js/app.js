@@ -8,6 +8,8 @@ const form = document.getElementById('territorio-form');
 const consultarBtn = document.getElementById('consultar-btn');
 const printBtn = document.getElementById('imprimir-btn');
 const connectionBadge = document.getElementById('connection-badge');
+const loadingBanner = document.getElementById('loading-banner');
+const loadingText = document.getElementById('loading-text');
 const avisoBanner = document.getElementById('aviso-banner');
 const errorBanner = document.getElementById('error-banner');
 const fichaSection = document.getElementById('ficha-section');
@@ -15,6 +17,8 @@ const inspectorSection = document.getElementById('inspector-section');
 
 let provinciasCatalog = [];
 let searchTimer = null;
+let currentSearchItems = [];
+let activeSearchIndex = -1;
 
 function clearElement(el) {
   while (el.firstChild) {
@@ -207,11 +211,19 @@ function renderDossier(dossier) {
   inspectorSection.hidden = false;
 }
 
-async function fetchDossier(codigoIne) {
+async function fetchDossier(codigoIne, label = '') {
   hideError();
   if (consultarBtn) {
     consultarBtn.disabled = true;
     consultarBtn.textContent = 'Consultando INEbase...';
+  }
+  if (loadingBanner) {
+    if (loadingText) {
+      loadingText.textContent = label
+        ? `Consultando datos oficiales de ${label} en INEbase vía MCP... El resultado aparecerá en unos segundos.`
+        : 'Consultando datos oficiales en INEbase vía MCP... El resultado aparecerá en unos segundos.';
+    }
+    loadingBanner.hidden = false;
   }
   try {
     const response = await fetch(`api/dossier?municipio=${encodeURIComponent(codigoIne)}`);
@@ -224,6 +236,9 @@ async function fetchDossier(codigoIne) {
   } catch {
     showError('Error de red al consultar el servidor local.');
   } finally {
+    if (loadingBanner) {
+      loadingBanner.hidden = true;
+    }
     if (consultarBtn) {
       consultarBtn.disabled = false;
       consultarBtn.textContent = 'Consultar Ficha Oficial';
@@ -231,10 +246,42 @@ async function fetchDossier(codigoIne) {
   }
 }
 
+function closeSearchResults() {
+  searchResults.hidden = true;
+  searchInput.setAttribute('aria-expanded', 'false');
+  activeSearchIndex = -1;
+}
+
+function updateActiveSearchOption(newIndex) {
+  const buttons = searchResults.querySelectorAll('.search-result-btn');
+  if (buttons.length === 0) {
+    activeSearchIndex = -1;
+    return;
+  }
+  activeSearchIndex = ((newIndex % buttons.length) + buttons.length) % buttons.length;
+  buttons.forEach((btn, idx) => {
+    const isActive = idx === activeSearchIndex;
+    btn.classList.toggle('is-active', isActive);
+    btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+    if (isActive) {
+      btn.scrollIntoView({ block: 'nearest' });
+    }
+  });
+}
+
+async function selectSearchItem(item) {
+  closeSearchResults();
+  searchInput.value = `${item.municipio} (${item.codigoIne})`;
+  ccaaSelect.value = item.comunidadAutonoma;
+  await updateProvincias(item.provincia, item.codigoIne);
+  await fetchDossier(item.codigoIne, item.municipio);
+}
+
 async function handleSearchQuery(query) {
   const trimmed = query.trim();
   if (trimmed.length < 2) {
-    searchResults.hidden = true;
+    currentSearchItems = [];
+    closeSearchResults();
     clearElement(searchResults);
     return;
   }
@@ -242,17 +289,20 @@ async function handleSearchQuery(query) {
   if (!res.ok) return;
   const data = await res.json();
   clearElement(searchResults);
+  currentSearchItems = data.territorios;
+  activeSearchIndex = -1;
 
-  if (data.territorios.length === 0) {
-    searchResults.hidden = true;
+  if (currentSearchItems.length === 0) {
+    closeSearchResults();
     return;
   }
 
-  for (const item of data.territorios) {
+  currentSearchItems.forEach((item, index) => {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'search-result-btn';
     btn.setAttribute('role', 'option');
+    btn.setAttribute('aria-selected', 'false');
 
     const nameSpan = document.createElement('span');
     nameSpan.textContent = `${item.municipio} (${item.provincia})`;
@@ -262,16 +312,12 @@ async function handleSearchQuery(query) {
     metaSpan.textContent = item.codigoIne;
 
     btn.append(nameSpan, metaSpan);
-    btn.addEventListener('click', async () => {
-      searchResults.hidden = true;
-      searchInput.value = `${item.municipio} (${item.codigoIne})`;
-      ccaaSelect.value = item.comunidadAutonoma;
-      await updateProvincias(item.provincia, item.codigoIne);
-      await fetchDossier(item.codigoIne);
-    });
+    btn.addEventListener('mouseenter', () => updateActiveSearchOption(index));
+    btn.addEventListener('click', () => void selectSearchItem(item));
     searchResults.appendChild(btn);
-  }
+  });
   searchResults.hidden = false;
+  searchInput.setAttribute('aria-expanded', 'true');
 }
 
 async function init() {
@@ -322,15 +368,35 @@ searchInput.addEventListener('input', () => {
   if (searchTimer) clearTimeout(searchTimer);
   searchTimer = setTimeout(() => void handleSearchQuery(searchInput.value), 180);
 });
+searchInput.addEventListener('keydown', (event) => {
+  if (searchResults.hidden || currentSearchItems.length === 0) return;
+  if (event.key === 'ArrowDown') {
+    event.preventDefault();
+    updateActiveSearchOption(activeSearchIndex + 1);
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault();
+    updateActiveSearchOption(activeSearchIndex <= 0 ? currentSearchItems.length - 1 : activeSearchIndex - 1);
+  } else if (event.key === 'Enter') {
+    event.preventDefault();
+    const chosen = currentSearchItems[activeSearchIndex >= 0 ? activeSearchIndex : 0];
+    if (chosen) {
+      void selectSearchItem(chosen);
+    }
+  } else if (event.key === 'Escape') {
+    event.preventDefault();
+    closeSearchResults();
+  }
+});
 document.addEventListener('click', (event) => {
   if (!searchResults.contains(event.target) && event.target !== searchInput) {
-    searchResults.hidden = true;
+    closeSearchResults();
   }
 });
 form.addEventListener('submit', (event) => {
   event.preventDefault();
   if (municipioSelect.value) {
-    void fetchDossier(municipioSelect.value);
+    const selectedLabel = municipioSelect.options[municipioSelect.selectedIndex]?.textContent ?? '';
+    void fetchDossier(municipioSelect.value, selectedLabel.replace(/\s*\(\d{5}\)$/, ''));
   }
 });
 printBtn.addEventListener('click', () => window.print());
