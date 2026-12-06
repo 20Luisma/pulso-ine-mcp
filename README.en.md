@@ -16,7 +16,7 @@
 ## What it does
 Generates a print-ready **Official Area Dossier** across **all 8,192 official Spanish municipalities** (52 provinces and 19 autonomous communities/cities) with instant search, direct INEbase verification links, and a collapsible **MCP Inspector**:
 
-- **Municipality level:** average net income per person and per household (*ADRH — Table `30824`*), **orientative healthy mortgage payment (30% of household income)**, and official municipal population (*DPOP — Table `29005`*).
+- **Municipality level:** average net income per person, **median income per consumption unit (OECD scale)**, average net household income (*ADRH — Table `30824`*), and official municipal population (*DPOP — Table `29005`*), with an explicit methodological note.
 - **Province / Region level:** Housing Price Index (*IPV — Table `80270`*), housing sales (*ETDP — Table `6150`*, true YoY variation), and new mortgages (*HPT — Table `76317`*, true YoY variation).
 - **Collapsible MCP Audit Inspector:** reveals on demand the mandatory 5-step `es-ine/mcp` workflow (`ine_select_operation` → `ine_select_multiple_tables` → `ine_select_multiple_table_groups` → `ine_select_multiple_values` → `ine_select_multiple_table_data`), real latency in ms, and direct INEbase table links.
 

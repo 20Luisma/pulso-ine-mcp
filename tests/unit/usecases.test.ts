@@ -15,7 +15,7 @@ describe('Application: casos de uso y observabilidad', () => {
 
     const dossier = await useCase.execute('28079');
     expect(dossier.territorio.municipio).toBe('Madrid');
-    expect(dossier.indicadores.length).toBe(6);
+    expect(dossier.indicadores.length).toBe(7);
     expect(dossier.trazasMcp.length).toBe(5);
     for (const ind of dossier.indicadores) {
       expect(ind.fuente.url).toMatch(/^https:\/\/www\.ine\.es\//);
@@ -26,7 +26,7 @@ describe('Application: casos de uso y observabilidad', () => {
     const useCase = new GetMunicipioDossier(new StubIneDataClient());
     const dossier = await useCase.execute('30030');
     expect(dossier.territorio.municipio).toBe('Murcia');
-    expect(dossier.indicadores.length).toBe(6);
+    expect(dossier.indicadores.length).toBe(7);
   });
 
   it('rechaza códigos INE inválidos con error 400 y desconocidos con 404', async () => {

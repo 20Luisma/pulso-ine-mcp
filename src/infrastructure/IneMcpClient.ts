@@ -110,7 +110,7 @@ export class IneMcpClient implements IneDataClient {
             params: {
               requests: [
                 { table_id: '30824', group_id: '90487', queries: [territorio.municipio, territorio.codigoIne], top_n: 8 },
-                { table_id: '30824', group_id: '90489', queries: ['Renta neta media'], top_n: 5 },
+                { table_id: '30824', group_id: '90489', queries: ['Renta neta media', 'Mediana de la renta por unidad de consumo'], top_n: 8 },
                 { table_id: '29005', group_id: '89616', queries: [territorio.municipio], top_n: 8 },
                 { table_id: '29005', group_id: '89617', queries: ['Total'], top_n: 5 },
                 { table_id: '80270', group_id: '162331', queries: [territorio.comunidadAutonoma], top_n: 5 },

@@ -16,7 +16,7 @@
 ## Qué resuelve
 Permite consultar indicadores oficiales verificables del INE para los **8.192 municipios oficiales de España** (52 provincias y 19 comunidades/ciudades autónomas), con buscador instantáneo, diseño institucional claro preparado para impresión/PDF y un **Inspector MCP colapsable**:
 
-- **Nivel Municipio:** renta neta media por persona y por hogar (*ADRH — Tabla `30824`*), **cuota hipotecaria orientativa saludable (30 % renta hogar)** y población oficial (*Padrón Municipal — Tabla `29005`*).
+- **Nivel Municipio:** renta neta media por persona, **mediana de la renta por unidad de consumo (escala OCDE)**, renta neta media por hogar (*ADRH — Tabla `30824`*) y población oficial (*Padrón Municipal — Tabla `29005`*), con nota metodológica explícita.
 - **Nivel Provincia / CCAA:** Índice de Precios de la Vivienda (*IPV — Tabla `80270`*), compraventas de viviendas (*ETDP — Tabla `6150`*, variación interanual real) e hipotecas constituidas (*HPT — Tabla `76317`*, variación interanual real).
 - **Auditoría técnica MCP:** muestra bajo demanda la secuencia obligatoria de 5 pasos de `es-ine/mcp` (`ine_select_operation` → `ine_select_multiple_tables` → `ine_select_multiple_table_groups` → `ine_select_multiple_values` → `ine_select_multiple_table_data`), su latencia real y los enlaces directos a INEbase.
 
