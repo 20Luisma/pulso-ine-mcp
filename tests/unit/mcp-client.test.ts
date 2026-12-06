@@ -102,6 +102,10 @@ describe('Infrastructure: IneMcpClient', () => {
             ],
           },
           {
+            Nombre: 'Sant Cugat del Vallès. Dato base. Mediana de la renta por unidad de consumo.',
+            Data: [{ Anyo: 2024, T3_Periodo: 'A', Valor: 33950 }],
+          },
+          {
             Nombre: 'Sant Cugat del Vallès. Dato base. Renta neta media por hogar.',
             Data: [{ Anyo: 2024, T3_Periodo: 'A', Valor: 74200 }],
           },
@@ -142,10 +146,11 @@ describe('Infrastructure: IneMcpClient', () => {
       },
     ]);
 
-    expect(indicadores.length).toBe(6);
+    expect(indicadores.length).toBe(7);
     expect(indicadores[0]?.valor).toBe(26306);
-    expect(indicadores[2]?.valor).toBe(98727);
-    expect(indicadores[3]?.variacionAnualPct).toBe(8.4);
+    expect(indicadores[1]?.valor).toBe(33950);
+    expect(indicadores[3]?.valor).toBe(98727);
+    expect(indicadores[4]?.variacionAnualPct).toBe(8.4);
   });
 
   it('ejecuta el flujo MCP completo de 5 pasos y caché contra un servidor stdio simulado', async () => {

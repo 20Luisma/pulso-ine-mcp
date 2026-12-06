@@ -385,6 +385,16 @@ summary:focus {
   font-size: 0.95rem;
 }
 
+.methodology-note {
+  margin: 0.75rem 0 0;
+  padding: 0.75rem 1rem;
+  background-color: #f8fafc;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-size: 0.84rem;
+  color: var(--color-text-secondary);
+}
+
 .indicators-group {
   margin-top: 1.5rem;
 }
@@ -399,7 +409,7 @@ summary:focus {
 
 .cards-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
   gap: 1rem;
 }
 

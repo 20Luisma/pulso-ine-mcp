@@ -15,11 +15,12 @@ test.describe('Pulso Inmobiliario INE — Ficha de Zona Oficial', () => {
     await expect(page.getByLabel('Municipio (Código INE)')).toBeVisible();
 
     await expect(page.locator('#ficha-section')).toBeVisible();
-    await expect(page.locator('#indicadores-municipio .indicator-card')).toHaveCount(3);
+    await expect(page.locator('.methodology-note')).toBeVisible();
+    await expect(page.locator('#indicadores-municipio .indicator-card')).toHaveCount(4);
     await expect(page.locator('#indicadores-mercado .indicator-card')).toHaveCount(3);
 
     const ineLinks = page.locator('.indicator-source a[href^="https://www.ine.es/"]');
-    await expect(ineLinks).toHaveCount(6);
+    await expect(ineLinks).toHaveCount(7);
 
     await page.locator('#titulo-inspector').click();
     await expect(page.locator('#inspector-tbody tr')).toHaveCount(5);

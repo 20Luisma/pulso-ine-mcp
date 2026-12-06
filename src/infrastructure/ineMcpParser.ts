@@ -181,9 +181,26 @@ export function buildLiveIndicators(
 
   pushIf(
     parseTableSeriesIndicator(byTable.get('30824'), {
+      id: 'adrh-mediana-uc',
+      ambito: 'municipio',
+      titulo: 'Mediana de la renta por unidad de consumo (OCDE)',
+      operationId: '353',
+      operationCode: 'ADRH',
+      operationName: 'Atlas de distribución de renta de los hogares',
+      tableId: '30824',
+      tableName: 'Indicadores de renta media y mediana',
+      unidad: '€/año (mediana ajustada)',
+      decimals: 0,
+      suffix: ' €',
+      seriesMatcher: (name) => name.includes('mediana de la renta por unidad de consumo'),
+    }),
+  );
+
+  pushIf(
+    parseTableSeriesIndicator(byTable.get('30824'), {
       id: 'adrh-renta-hogar',
       ambito: 'municipio',
-      titulo: 'Renta neta media por hogar',
+      titulo: 'Renta neta media por hogar (dato estadístico)',
       operationId: '353',
       operationCode: 'ADRH',
       operationName: 'Atlas de distribución de renta de los hogares',
