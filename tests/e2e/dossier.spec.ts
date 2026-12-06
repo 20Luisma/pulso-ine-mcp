@@ -35,10 +35,13 @@ test.describe('Pulso Inmobiliario INE — Ficha de Zona Oficial', () => {
     await expect(page.locator('#titulo-ficha')).toHaveText('Sant Cugat del Vallès');
     await expect(page.locator('#ficha-codigo')).toHaveText('08205');
 
-    await page.getByLabel(/Búsqueda rápida en toda España/).fill('Madrid');
+    const searchInput = page.getByLabel(/Búsqueda rápida en toda España/);
+    await searchInput.fill('Madrid');
     const firstResult = page.locator('#search-results button').first();
     await expect(firstResult).toBeVisible();
-    await firstResult.click();
+    await searchInput.press('ArrowDown');
+    await expect(firstResult).toHaveAttribute('aria-selected', 'true');
+    await searchInput.press('Enter');
     await expect(page.locator('#ficha-codigo')).toHaveText('28079');
   });
 

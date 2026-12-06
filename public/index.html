@@ -47,6 +47,9 @@
               type="search"
               placeholder="Escribe un municipio o código INE (ej. Sant Cugat, Hospitalet, Marbella, 28079)..."
               autocomplete="off"
+              aria-autocomplete="list"
+              aria-controls="search-results"
+              aria-expanded="false"
             >
             <div id="search-results" class="search-results" role="listbox" aria-label="Resultados de municipios" hidden></div>
           </div>
@@ -84,6 +87,17 @@
       </form>
     </section>
 
+    <div id="loading-banner" class="loading-box" role="status" aria-live="polite" hidden>
+      <div class="loading-header">
+        <span class="loading-dot" aria-hidden="true"></span>
+        <p id="loading-text" class="loading-text">
+          Consultando datos oficiales en INEbase vía MCP... El resultado aparecerá en unos segundos.
+        </p>
+      </div>
+      <div class="loading-bar-track" aria-hidden="true">
+        <div class="loading-bar-fill"></div>
+      </div>
+    </div>
     <div id="aviso-banner" class="notice-box" role="status" hidden></div>
     <div id="error-banner" class="error-box" role="alert" hidden></div>
 
