@@ -312,7 +312,7 @@ async function handleSearchQuery(query) {
     metaSpan.textContent = item.codigoIne;
 
     btn.append(nameSpan, metaSpan);
-    btn.addEventListener('mouseenter', () => updateActiveSearchOption(index));
+    btn.addEventListener('pointermove', () => updateActiveSearchOption(index));
     btn.addEventListener('click', () => void selectSearchItem(item));
     searchResults.appendChild(btn);
   });
