@@ -260,7 +260,7 @@ export function buildLiveIndicators(
     parseTableSeriesIndicator(byTable.get('6150'), {
       id: 'etdp-compraventas',
       ambito: 'provincia',
-      titulo: `Compraventas de vivienda — ${territorio.provincia}`,
+      titulo: `Compraventas de vivienda (Provincia de ${territorio.provincia})`,
       operationId: '7',
       operationCode: 'ETDP',
       operationName: 'Estadística de Transmisión de Derechos de la Propiedad',
@@ -276,7 +276,7 @@ export function buildLiveIndicators(
     parseTableSeriesIndicator(byTable.get('76317'), {
       id: 'hpt-hipotecas',
       ambito: 'provincia',
-      titulo: `Hipotecas constituidas sobre viviendas — ${territorio.provincia}`,
+      titulo: `Hipotecas sobre viviendas (Provincia de ${territorio.provincia})`,
       operationId: '40',
       operationCode: 'HPT',
       operationName: 'Estadística de Hipotecas',

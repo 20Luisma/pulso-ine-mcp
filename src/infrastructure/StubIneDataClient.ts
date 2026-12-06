@@ -212,7 +212,7 @@ export class StubIneDataClient implements IneDataClient {
       {
         id: 'etdp-compraventas',
         ambito: 'provincia',
-        titulo: `Compraventas de vivienda — ${territorio.provincia}`,
+        titulo: `Compraventas de vivienda (Provincia de ${territorio.provincia})`,
         valor: m.compraventasMes,
         valorFormateado: `${formatSpanishNumber(m.compraventasMes)} ops.`,
         unidad: 'operaciones/mes',
@@ -232,7 +232,7 @@ export class StubIneDataClient implements IneDataClient {
       {
         id: 'hpt-hipotecas',
         ambito: 'provincia',
-        titulo: `Hipotecas constituidas sobre viviendas — ${territorio.provincia}`,
+        titulo: `Hipotecas sobre viviendas (Provincia de ${territorio.provincia})`,
         valor: m.hipotecasMes,
         valorFormateado: `${formatSpanishNumber(m.hipotecasMes)} hip.`,
         unidad: 'hipotecas/mes',
