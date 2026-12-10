@@ -38,7 +38,6 @@ rsync -avz --delete \
   --exclude 'coverage' \
   --exclude 'playwright-report' \
   --exclude 'test-results' \
-  --exclude 'src/domain/data/municipios-ine.json' \
   -e "ssh -i $SSH_KEY_EXPANDED -o BatchMode=yes -o StrictHostKeyChecking=accept-new" \
   "$REPO_ROOT/" "${REMOTE}:${DEPLOY_DIR}/"
 
