@@ -37,6 +37,27 @@ cp .env.example .env
 # Edita .env con INE_DATA_MODE=mcp y la ruta de tu clon de github.com/es-ine/mcp
 ```
 
+## Arquitectura
+
+```mermaid
+flowchart LR
+  UI["Web UI (Ficha Oficial · 8.192 municipios · Inspector MCP)"]
+  HTTP["Servidor HTTP (Node.js + TS strict)"]
+  APP["Aplicación (Flujo 5 pasos INE MCP)"]
+  INF["Infraestructura (Cliente es-ine/mcp · Modo Stub)"]
+  INE["INEbase (ADRH 30824 · DPOP 29005 · IPV 80270 · ETDP 6150 · HPT 76317)"]
+
+  UI --> HTTP
+  HTTP --> APP
+  APP --> INF
+  INF --> INE
+```
+
+**Decisiones técnicas clave:**
+- **Flujo MCP auditable en 5 pasos:** ejecuta de forma determinista la secuencia oficial de `es-ine/mcp` y la expone en un Inspector colapsable con latencia real y enlaces directos a INEbase.
+- **Modo offline determinista (`INE_DATA_MODE=stub`):** permite correr tests unitarios, Playwright E2E y CI sin depender de red ni saturar el servidor oficial del INE.
+- **Privacidad por diseño:** cero datos personales, cero cookies de rastreo y salida limpia optimizada para impresión/PDF.
+
 ## Calidad y pruebas (Arnés ITV 7/7)
 ```bash
 npm run typecheck      # TypeScript strict (tsc --noEmit)

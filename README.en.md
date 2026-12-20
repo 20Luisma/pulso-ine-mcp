@@ -32,6 +32,27 @@ Open `http://127.0.0.1:4180` in your browser. By default it runs in deterministi
 ### Live connection to `es-ine/mcp`
 Copy `.env.example` to `.env` and point `INE_DATA_MODE=mcp` to your local clone of `github.com/es-ine/mcp` (supports both `stdio` and `streamable-http` transports).
 
+## Architecture
+
+```mermaid
+flowchart LR
+  UI["Web UI (Official Dossier · 8,192 municipalities · MCP Inspector)"]
+  HTTP["HTTP Server (Node.js + strict TS)"]
+  APP["Application (5-step INE MCP Workflow)"]
+  INF["Infrastructure (es-ine/mcp Client · Stub Mode)"]
+  INE["INEbase (ADRH 30824 · DPOP 29005 · IPV 80270 · ETDP 6150 · HPT 76317)"]
+
+  UI --> HTTP
+  HTTP --> APP
+  APP --> INF
+  INF --> INE
+```
+
+**Key engineering decisions:**
+- **Auditable 5-step MCP workflow:** deterministically executes the official `es-ine/mcp` sequence and exposes each call, real latency, and direct INEbase table links in a collapsible inspector.
+- **Deterministic offline mode (`INE_DATA_MODE=stub`):** keeps unit tests, Playwright E2E, and CI fast and reliable without network calls or hitting upstream rate limits.
+- **Privacy by design:** zero personal data, zero tracking cookies, and clean print-ready CSS for PDF dossiers.
+
 ## Quality & Testing (7-Station Gate)
 ```bash
 npm run typecheck      # TypeScript strict (tsc --noEmit)
