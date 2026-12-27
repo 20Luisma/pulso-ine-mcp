@@ -27,6 +27,12 @@ const MIME_TYPES: Readonly<Record<string, string>> = {
   '.ico': 'image/x-icon',
 };
 
+const LONG_CACHE_EXTENSIONS = new Set<string>(['.png', '.svg', '.css', '.js', '.ico']);
+
+function staticCacheControl(ext: string): string {
+  return LONG_CACHE_EXTENSIONS.has(ext) ? 'public, max-age=3600' : 'public, max-age=300';
+}
+
 export function createAppServer(options: AppServerOptions): Server {
   const { dataClient, logger, publicDir } = options;
   const resolvedPublicDir = resolve(publicDir);
@@ -118,9 +124,13 @@ async function serveStaticFile(
 
   try {
     const content = await readFile(fullPath);
-    const mimeType = MIME_TYPES[extname(fullPath)] ?? 'application/octet-stream';
+    const ext = extname(fullPath).toLowerCase();
+    const mimeType = MIME_TYPES[ext] ?? 'application/octet-stream';
     applySecurityHeaders(res);
-    res.writeHead(200, { 'Content-Type': mimeType });
+    res.writeHead(200, {
+      'Content-Type': mimeType,
+      'Cache-Control': staticCacheControl(ext),
+    });
     res.end(content);
   } catch {
     applySecurityHeaders(res);
