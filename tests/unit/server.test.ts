@@ -117,4 +117,50 @@ describe('Web Interface: servidor HTTP y seguridad', () => {
       await new Promise<void>((resolveClose) => failingServer.close(() => resolveClose()));
     }
   });
+
+  it('aplica rate limit (429 + Retry-After) y evita spoofing del primer hop de X-Forwarded-For', async () => {
+    const limitedServer = createAppServer({
+      dataClient: new StubIneDataClient(),
+      logger,
+      publicDir: resolve(process.cwd(), 'public'),
+      rateLimitMax: 2,
+      rateLimitWindowMs: 60_000,
+      trustProxy: true,
+    });
+
+    await new Promise<void>((resolveListen) => limitedServer.listen(0, '127.0.0.1', resolveListen));
+    const addr = limitedServer.address() as AddressInfo;
+    const limitedUrl = `http://127.0.0.1:${addr.port}`;
+
+    try {
+      const r1 = await fetch(`${limitedUrl}/api/territorios`, {
+        headers: { 'X-Forwarded-For': '192.0.2.1, 198.51.100.5' },
+      });
+      const r2 = await fetch(`${limitedUrl}/api/territorios`, {
+        headers: { 'X-Forwarded-For': '192.0.2.2, 198.51.100.5' },
+      });
+      const r3 = await fetch(`${limitedUrl}/api/territorios`, {
+        headers: { 'X-Forwarded-For': '192.0.2.3, 198.51.100.5' },
+      });
+      const realIpAllowed = await fetch(`${limitedUrl}/api/territorios`, {
+        headers: {
+          'X-Real-IP': '203.0.113.20',
+          'X-Forwarded-For': '192.0.2.4, 198.51.100.5',
+        },
+      });
+      const healthStillOk = await fetch(`${limitedUrl}/api/health`, {
+        headers: { 'X-Forwarded-For': '192.0.2.5, 198.51.100.5' },
+      });
+
+      expect(r1.status).toBe(200);
+      expect(r2.status).toBe(200);
+      expect(r3.status).toBe(429);
+      expect(Number(r3.headers.get('retry-after'))).toBeGreaterThanOrEqual(1);
+      expect(realIpAllowed.status).toBe(200);
+      expect(healthStillOk.status).toBe(200);
+    } finally {
+      limitedServer.closeAllConnections();
+      await new Promise<void>((resolveClose) => limitedServer.close(() => resolveClose()));
+    }
+  });
 });
