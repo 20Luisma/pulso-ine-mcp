@@ -15,6 +15,7 @@ interface JsonRpcResponse {
 export interface McpSessionLike {
   callTool(request: { name: string; arguments: Record<string, unknown> }): Promise<unknown>;
   close(): Promise<void>;
+  isAlive?(): boolean;
 }
 
 export class StdioMcpSession implements McpSessionLike {
@@ -26,7 +27,12 @@ export class StdioMcpSession implements McpSessionLike {
   constructor(
     private readonly command: string,
     private readonly args: readonly string[],
+    private readonly onExit?: (reason: string) => void,
   ) {}
+
+  public isAlive(): boolean {
+    return this.proc !== null && !this.proc.killed && this.proc.exitCode === null;
+  }
 
   public async connect(): Promise<void> {
     const proc = spawn(this.command, [...this.args], {
@@ -64,9 +70,14 @@ export class StdioMcpSession implements McpSessionLike {
       this.pending.clear();
     };
 
-    proc.on('error', (err) => failAll(err));
+    proc.on('error', (err) => {
+      failAll(err);
+      this.onExit?.(err.message);
+    });
     proc.on('exit', (code) => {
-      failAll(new Error(`Subproceso MCP finalizado (código ${String(code ?? 'null')}).`));
+      const msg = `Subproceso MCP finalizado (código ${String(code ?? 'null')}).`;
+      failAll(new Error(msg));
+      this.onExit?.(msg);
     });
 
     await this.sendRequest('initialize', {
