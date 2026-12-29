@@ -10,7 +10,12 @@ import type {
 } from '../domain/types.js';
 import type { ErrorLogger } from './ErrorLogger.js';
 import { buildLiveIndicators, type IneStep5TableResult } from './ineMcpParser.js';
-import { buildStep4Requests, buildStep5Requests, type Step4ResultItem } from './ineMcpRequests.js';
+import {
+  buildAdrhStep4Requests,
+  buildFastStep4Requests,
+  buildStep5Requests,
+  type Step4ResultItem,
+} from './ineMcpRequests.js';
 import { StdioMcpSession, type McpSessionLike } from './StdioMcpSession.js';
 
 export interface IneMcpClientConfig {
@@ -137,54 +142,101 @@ export class IneMcpClient implements IneDataClient {
     return next;
   }
 
+  private async runTablePhase(
+    client: McpSessionLike,
+    territorio: Territorio,
+    step4Requests: ReturnType<typeof buildFastStep4Requests>,
+    label: string,
+  ): Promise<{
+    step5Requests: Array<{ table_id: string; tv: string[]; nult: number }>;
+    step5Results: readonly IneStep5TableResult[];
+    step4DurationMs: number;
+    step5DurationMs: number;
+  }> {
+    const step4Start = Date.now();
+    const step4Raw = await this.withTimeout(
+      client.callTool({
+        name: 'ine_select_multiple_values',
+        arguments: { params: { requests: step4Requests } },
+      }),
+      `ine_select_multiple_values (${label})`,
+    );
+    const step4DurationMs = Date.now() - step4Start;
+    const step4Json = extractJsonFromToolResult(step4Raw);
+    const step4Results = (step4Json?.results as readonly Step4ResultItem[] | undefined) ?? [];
+    const step5Requests = buildStep5Requests(territorio, step4Results);
+
+    const step5Start = Date.now();
+    const step5Raw =
+      step5Requests.length > 0
+        ? await this.withTimeout(
+            client.callTool({
+              name: 'ine_select_multiple_table_data',
+              arguments: { params: { requests: step5Requests, det: 0, tip: 'A' } },
+            }),
+            `ine_select_multiple_table_data (${label})`,
+          )
+        : null;
+    const step5DurationMs = Date.now() - step5Start;
+    const step5Json = extractJsonFromToolResult(step5Raw);
+    const step5Results = (step5Json?.results as readonly IneStep5TableResult[] | undefined) ?? [];
+    return { step5Requests, step5Results, step4DurationMs, step5DurationMs };
+  }
+
   private async fetchDossierInternal(territorio: Territorio): Promise<FichaZonaInmobiliaria> {
     const trazas: McpTraceEvent[] = [];
     try {
       const client = await this.ensureInitializedSession();
       trazas.push(...this.initTraces.map((t) => ({ ...t, status: 'cached' as const })));
 
-      const step4Start = Date.now();
-      const step4Raw = await this.withTimeout(
-        client.callTool({
-          name: 'ine_select_multiple_values',
-          arguments: { params: { requests: buildStep4Requests(territorio) } },
-        }),
-        'ine_select_multiple_values',
-      );
-      const step4Json = extractJsonFromToolResult(step4Raw);
-      const step4Results = (step4Json?.results as readonly Step4ResultItem[] | undefined) ?? [];
+      const fast = await this.runTablePhase(client, territorio, buildFastStep4Requests(territorio), 'fast');
+      let adrhResults: readonly IneStep5TableResult[] = [];
+      let adrhRequests: Array<{ table_id: string; tv: string[]; nult: number }> = [];
+      let partialNotice: string | undefined;
+      let step4Ms = fast.step4DurationMs;
+      let step5Ms = fast.step5DurationMs;
 
-      const requestsStep5 = buildStep5Requests(territorio, step4Results);
+      try {
+        const adrh = await this.runTablePhase(client, territorio, buildAdrhStep4Requests(territorio), '30824');
+        adrhResults = adrh.step5Results;
+        adrhRequests = adrh.step5Requests;
+        step4Ms += adrh.step4DurationMs;
+        step5Ms += adrh.step5DurationMs;
+      } catch (adrhErr) {
+        const detail = adrhErr instanceof Error ? adrhErr.message : String(adrhErr);
+        this.logger.warn?.('Tabla ADRH (30824) omitida por fallo/timeout; se mantienen tablas rápidas.', {
+          codigoIne: territorio.codigoIne,
+          detail,
+        });
+        await this.resetSession();
+        trazas.push({
+          step: 4,
+          tool: 'ine_select_multiple_values (30824)',
+          argsSummary: `municipio=${territorio.municipio} (${territorio.codigoIne})`,
+          durationMs: 0,
+          status: 'error',
+          detail,
+        });
+        partialNotice =
+          'La tabla ADRH (30824) agotó el tiempo de espera en INEbase; se muestran los restantes indicadores oficiales disponibles.';
+      }
+
+      const allRequests = [...adrhRequests, ...fast.step5Requests];
       trazas.push({
         step: 4,
         tool: 'ine_select_multiple_values',
         argsSummary: `municipio=${territorio.municipio} (${territorio.codigoIne}), prov=${territorio.provincia}, ccaa=${territorio.comunidadAutonoma}`,
-        durationMs: Date.now() - step4Start,
-        status: requestsStep5.length > 0 ? 'ok' : 'error',
-        detail: `${requestsStep5.length} tablas con filtros tv (FK_Variable:Id) resueltos en sesión MCP.`,
+        durationMs: step4Ms,
+        status: allRequests.length > 0 ? 'ok' : 'error',
+        detail: `${allRequests.length} tablas con filtros tv (FK_Variable:Id) resueltos en sesión MCP.`,
       });
 
-      const step5Start = Date.now();
-      const step5Raw =
-        requestsStep5.length > 0
-          ? await this.withTimeout(
-              client.callTool({
-                name: 'ine_select_multiple_table_data',
-                arguments: { params: { requests: requestsStep5, det: 0, tip: 'A' } },
-              }),
-              'ine_select_multiple_table_data',
-            )
-          : null;
-
-      const step5Json = extractJsonFromToolResult(step5Raw);
-      const step5Results = (step5Json?.results as readonly IneStep5TableResult[] | undefined) ?? [];
-      const indicadores = buildLiveIndicators(territorio, step5Results);
-
+      const indicadores = buildLiveIndicators(territorio, [...fast.step5Results, ...adrhResults]);
       trazas.push({
         step: 5,
         tool: 'ine_select_multiple_table_data',
-        argsSummary: `tables=[${requestsStep5.map((r) => r.table_id).join(', ')}], nult=2`,
-        durationMs: Date.now() - step5Start,
+        argsSummary: `tables=[${allRequests.map((r) => r.table_id).join(', ')}], nult=2`,
+        durationMs: step5Ms,
         status: indicadores.length > 0 ? 'ok' : 'error',
         detail: `${indicadores.length} indicadores oficiales extraídos en vivo de INEbase.`,
       });
@@ -197,21 +249,21 @@ export class IneMcpClient implements IneDataClient {
         resumenEjecutivo: buildExecutiveSummary(territorio, indicadores),
         indicadores,
         trazasMcp: trazas,
+        ...(partialNotice && indicadores.length > 0 ? { aviso: partialNotice } : {}),
       };
 
       if (indicadores.length > 0) {
         this.lastFailure = null;
+        this.cache.set(territorio.codigoIne, {
+          expiresAt: Date.now() + this.config.cacheTtlSeconds * 1000,
+          value: dossier,
+        });
       } else {
         this.lastFailure = {
-          detail: `Sin indicadores devueltos para ${territorio.codigoIne}.`,
+          detail: partialNotice ?? `Sin indicadores devueltos para ${territorio.codigoIne}.`,
           at: Date.now(),
         };
       }
-
-      this.cache.set(territorio.codigoIne, {
-        expiresAt: Date.now() + this.config.cacheTtlSeconds * 1000,
-        value: dossier,
-      });
       return dossier;
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
@@ -341,7 +393,6 @@ export class IneMcpClient implements IneDataClient {
     this.client = client;
     this.initTraces = traces;
     this.sessionInitialized = true;
-    this.lastFailure = null;
     return client;
   }
 

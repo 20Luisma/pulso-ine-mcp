@@ -27,13 +27,57 @@ const TERRITORIO_BY_CODE = new Map<string, Territorio>(
   CATALOGO_TERRITORIOS.map((item) => [item.codigoIne, item]),
 );
 
+const TRAILING_ARTICLE_REGEX =
+  /^(.+?),\s*(l'|el|la|los|las|els|les|lo|sa|ses|es|as|os|o|a)$/;
+const LEADING_ARTICLE_REGEX =
+  /^(?:l'|el\s+|la\s+|los\s+|las\s+|els\s+|les\s+|lo\s+|sa\s+|ses\s+|es\s+|as\s+|os\s+|o\s+|a\s+)(.+)$/;
+
 function normalizeText(value: string): string {
   return value
+    .replace(/[’‘]/g, "'")
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
+    .replace(/\s+/g, ' ')
     .trim();
 }
+
+function canonicalizeMunicipio(value: string): string {
+  const normalized = normalizeText(value);
+  const trailing = TRAILING_ARTICLE_REGEX.exec(normalized);
+  if (!trailing) return normalized;
+  const base = trailing[1]!.trim();
+  const article = trailing[2]!;
+  return article === "l'" ? `${article}${base}` : `${article} ${base}`;
+}
+
+function stripLeadingArticle(canonical: string): string {
+  const match = LEADING_ARTICLE_REGEX.exec(canonical);
+  return match ? match[1]!.trim() : canonical;
+}
+
+function buildSearchKeys(municipio: string): readonly string[] {
+  const raw = normalizeText(municipio);
+  const keys = new Set<string>([raw]);
+  const canonical = canonicalizeMunicipio(municipio);
+  keys.add(canonical);
+  keys.add(stripLeadingArticle(canonical));
+  if (canonical.includes('/')) {
+    const parts = canonical.split('/').map((part) => part.trim()).filter(Boolean);
+    if (parts.length === 2) {
+      keys.add(`${parts[1]}/${parts[0]}`);
+      keys.add(parts[0]!);
+      keys.add(parts[1]!);
+    }
+  }
+  return Array.from(keys);
+}
+
+const SEARCH_INDEX = CATALOGO_TERRITORIOS.map((item) => ({
+  item,
+  keys: buildSearchKeys(item.municipio),
+  prov: normalizeText(item.provincia),
+}));
 
 export function listTerritorios(): readonly Territorio[] {
   return CATALOGO_TERRITORIOS;
@@ -65,20 +109,27 @@ export function searchTerritorios(query: string, limit = 25): readonly Territori
   if (!normalized) {
     return [];
   }
+  const canonical = canonicalizeMunicipio(query);
+  const stripped = stripLeadingArticle(canonical);
+  const queryVariants = Array.from(new Set([normalized, canonical, stripped]));
+
   const exact: Territorio[] = [];
   const prefix: Territorio[] = [];
   const contains: Territorio[] = [];
   const byProv: Territorio[] = [];
 
-  for (const item of CATALOGO_TERRITORIOS) {
-    const mun = normalizeText(item.municipio);
-    if (item.codigoIne === normalized || mun === normalized) {
+  for (const entry of SEARCH_INDEX) {
+    const { item, keys, prov } = entry;
+    if (item.codigoIne === normalized || keys.some((k) => queryVariants.includes(k))) {
       exact.push(item);
-    } else if (item.codigoIne.startsWith(normalized) || mun.startsWith(normalized)) {
+    } else if (
+      item.codigoIne.startsWith(normalized) ||
+      keys.some((k) => queryVariants.some((q) => k.startsWith(q)))
+    ) {
       prefix.push(item);
-    } else if (mun.includes(normalized)) {
+    } else if (keys.some((k) => queryVariants.some((q) => k.includes(q)))) {
       contains.push(item);
-    } else if (normalizeText(item.provincia).includes(normalized)) {
+    } else if (prov.includes(normalized)) {
       byProv.push(item);
     }
   }
