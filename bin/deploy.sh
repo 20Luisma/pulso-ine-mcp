@@ -15,7 +15,7 @@ source "$ENV_FILE"
 set +a
 
 : "${DEPLOY_HOST:?DEPLOY_HOST es obligatorio en .env}"
-: "${DEPLOY_USER:=root}"
+: "${DEPLOY_USER:=deploy}"
 : "${DEPLOY_SSH_KEY:=~/.ssh/id_ed25519}"
 : "${DEPLOY_DIR:=/opt/pulso-ine-mcp}"
 : "${PORT:=4180}"
