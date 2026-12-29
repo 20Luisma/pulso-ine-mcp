@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { findTerritorioByCode } from '../../src/domain/territorios.js';
+import { createIneBaseAdrhFetcher, type AdrhFetcher } from '../../src/infrastructure/AdrhLoader.js';
 import { ErrorLogger } from '../../src/infrastructure/ErrorLogger.js';
 import { extractJsonFromToolResult, IneMcpClient } from '../../src/infrastructure/IneMcpClient.js';
 import {
@@ -564,5 +565,210 @@ describe('Infrastructure: IneMcpClient', () => {
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it('descarga ADRH (30824) en segundo plano sin cachear la ficha incompleta y luego sirve la completa', async () => {
+    const mockScript = `
+      const rl = require('node:readline').createInterface({ input: process.stdin });
+      rl.on('line', (line) => {
+        if (!line.trim()) return;
+        const req = JSON.parse(line);
+        if (typeof req.id !== 'number') return;
+        if (req.method === 'initialize') {
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { protocolVersion: '2024-11-05' } }) + '\\n');
+          return;
+        }
+        const name = req.params && req.params.name;
+        if (name === 'ine_select_multiple_values') {
+          const payload = {
+            results: [
+              { table_id: '29005', group_id: '89616', values: [{ FK_Variable: 19, Id: 1796, Nombre: "Hospitalet de Llobregat, L'" }] },
+              { table_id: '29005', group_id: '89617', values: [{ FK_Variable: 18, Id: 451, Nombre: 'Total' }] },
+            ],
+          };
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text: JSON.stringify(payload) }] } }) + '\\n');
+          return;
+        }
+        if (name === 'ine_select_multiple_table_data') {
+          const payload = {
+            results: [
+              { table_id: '29005', results: [{ Nombre: 'Población', Data: [{ Anyo: 2026, T3_Periodo: 'A', Valor: 298535 }] }] },
+            ],
+          };
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text: JSON.stringify(payload) }] } }) + '\\n');
+          return;
+        }
+        process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text: '{}' }] } }) + '\\n');
+      });
+    `;
+
+    const logger = new ErrorLogger(() => undefined);
+    let fetchCalls = 0;
+    const adrhFetcher: AdrhFetcher = async (_territorio, dpopMunFilter) => {
+      fetchCalls += 1;
+      expect(dpopMunFilter).toBe('19:1796');
+      await new Promise((resolve) => setTimeout(resolve, 220));
+      return {
+        table_id: '30824',
+        applied_filters: [dpopMunFilter],
+        applied_period: 'nult=2',
+        results: [
+          { Nombre: 'Renta neta media por persona', Data: [{ Anyo: 2024, T3_Periodo: 'A', Valor: 13794 }] },
+          { Nombre: 'Mediana de la renta por unidad de consumo', Data: [{ Anyo: 2024, T3_Periodo: 'A', Valor: 18550 }] },
+          { Nombre: 'Renta neta media por hogar', Data: [{ Anyo: 2024, T3_Periodo: 'A', Valor: 38778 }] },
+        ],
+      };
+    };
+
+    const client = new IneMcpClient(
+      {
+        command: process.execPath,
+        args: ['-e', mockScript],
+        timeoutMs: 4000,
+        adrhFetcher,
+        adrhWaitMs: 40,
+        adrhBackgroundTimeoutMs: 2000,
+        adrhRetryCooldownMs: 60_000,
+        cacheTtlSeconds: 300,
+      },
+      logger,
+    );
+    const hospitalet = findTerritorioByCode('08101');
+    expect(hospitalet).toBeDefined();
+    if (!hospitalet) return;
+
+    const firstStart = Date.now();
+    const first = await client.getDossier(hospitalet);
+    const firstElapsed = Date.now() - firstStart;
+    expect(firstElapsed).toBeLessThan(1500);
+    expect(first.status).toBe('ok');
+    expect(first.indicadores.some((i) => i.id === 'dpop-poblacion')).toBe(true);
+    expect(first.indicadores.some((i) => i.id === 'adrh-renta-persona')).toBe(false);
+    expect(first.aviso).toContain('no se guarda como definitiva');
+
+    await new Promise((resolve) => setTimeout(resolve, 280));
+
+    const second = await client.getDossier(hospitalet);
+    expect(second.status).toBe('ok');
+    expect(second.aviso).toBeUndefined();
+    expect(second.indicadores.some((i) => i.id === 'adrh-renta-persona' && i.valor === 13794)).toBe(true);
+    expect(second.indicadores.some((i) => i.id === 'adrh-mediana-uc' && i.valor === 18550)).toBe(true);
+    expect(second.indicadores.some((i) => i.id === 'adrh-renta-hogar' && i.valor === 38778)).toBe(true);
+    expect(fetchCalls).toBe(1);
+
+    const third = await client.getDossier(hospitalet);
+    expect(third.trazasMcp.every((t) => t.status === 'cached')).toBe(true);
+    expect(third.indicadores.some((i) => i.id === 'adrh-renta-persona')).toBe(true);
+  });
+
+  it('sirve renta ADRH en la primera llamada si responde rápido dentro de adrhWaitMs', async () => {
+    const mockScript = `
+      const rl = require('node:readline').createInterface({ input: process.stdin });
+      rl.on('line', (line) => {
+        if (!line.trim()) return;
+        const req = JSON.parse(line);
+        if (typeof req.id !== 'number') return;
+        if (req.method === 'initialize') {
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { protocolVersion: '2024-11-05' } }) + '\\n');
+          return;
+        }
+        const name = req.params && req.params.name;
+        if (name === 'ine_select_multiple_values') {
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text: JSON.stringify({ results: [{ table_id: '29005', group_id: '89616', values: [{ FK_Variable: 19, Id: 1796, Nombre: "Hospitalet de Llobregat, L'" }] }, { table_id: '29005', group_id: '89617', values: [{ FK_Variable: 18, Id: 451, Nombre: 'Total' }] }] }) }] } }) + '\\n');
+          return;
+        }
+        if (name === 'ine_select_multiple_table_data') {
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text: JSON.stringify({ results: [{ table_id: '29005', results: [{ Nombre: 'Población', Data: [{ Anyo: 2026, T3_Periodo: 'A', Valor: 298535 }] }] }] }) }] } }) + '\\n');
+          return;
+        }
+        process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text: '{}' }] } }) + '\\n');
+      });
+    `;
+
+    const logger = new ErrorLogger(() => undefined);
+    const client = new IneMcpClient(
+      {
+        command: process.execPath,
+        args: ['-e', mockScript],
+        timeoutMs: 4000,
+        adrhFetcher: async () => ({
+          table_id: '30824',
+          applied_filters: ['19:1796'],
+          results: [
+            { Nombre: 'Renta neta media por persona', Data: [{ Anyo: 2024, T3_Periodo: 'A', Valor: 13794 }] },
+          ],
+        }),
+        adrhWaitMs: 500,
+        cacheTtlSeconds: 300,
+      },
+      logger,
+    );
+    const hospitalet = findTerritorioByCode('08101');
+    expect(hospitalet).toBeDefined();
+    if (!hospitalet) return;
+
+    const first = await client.getDossier(hospitalet);
+    expect(first.aviso).toBeUndefined();
+    expect(first.indicadores.some((i) => i.id === 'adrh-renta-persona' && i.valor === 13794)).toBe(true);
+
+    const second = await client.getDossier(hospitalet);
+    expect(second.trazasMcp.every((t) => t.status === 'cached')).toBe(true);
+  });
+
+  it('no cachea ficha incompleta si adrhFetcher falla y rechaza filtros inválidos sin red', async () => {
+    const mockScript = `
+      const rl = require('node:readline').createInterface({ input: process.stdin });
+      rl.on('line', (line) => {
+        if (!line.trim()) return;
+        const req = JSON.parse(line);
+        if (typeof req.id !== 'number') return;
+        if (req.method === 'initialize') {
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { protocolVersion: '2024-11-05' } }) + '\\n');
+          return;
+        }
+        const name = req.params && req.params.name;
+        if (name === 'ine_select_multiple_values') {
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text: JSON.stringify({ results: [{ table_id: '29005', group_id: '89616', values: [{ FK_Variable: 19, Id: 1796, Nombre: "Hospitalet de Llobregat, L'" }] }, { table_id: '29005', group_id: '89617', values: [{ FK_Variable: 18, Id: 451, Nombre: 'Total' }] }] }) }] } }) + '\\n');
+          return;
+        }
+        if (name === 'ine_select_multiple_table_data') {
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text: JSON.stringify({ results: [{ table_id: '29005', results: [{ Nombre: 'Población', Data: [{ Anyo: 2026, T3_Periodo: 'A', Valor: 298535 }] }] }] }) }] } }) + '\\n');
+          return;
+        }
+        process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text: '{}' }] } }) + '\\n');
+      });
+    `;
+
+    const logger = new ErrorLogger(() => undefined);
+    const hospitalet = findTerritorioByCode('08101');
+    expect(hospitalet).toBeDefined();
+    if (!hospitalet) return;
+
+    const fetcher = createIneBaseAdrhFetcher();
+    expect(await fetcher(hospitalet, 'invalid-filter', new AbortController().signal)).toBeNull();
+
+    const client = new IneMcpClient(
+      {
+        command: process.execPath,
+        args: ['-e', mockScript],
+        timeoutMs: 4000,
+        adrhFetcher: async () => {
+          throw new Error('simulated INE failure');
+        },
+        adrhWaitMs: 200,
+        adrhRetryCooldownMs: 60_000,
+        cacheTtlSeconds: 300,
+      },
+      logger,
+    );
+
+    const first = await client.getDossier(hospitalet);
+    expect(first.status).toBe('ok');
+    expect(first.aviso).toContain('no se guarda como definitiva');
+    expect((await client.healthCheck()).ok).toBe(true);
+
+    const second = await client.getDossier(hospitalet);
+    expect(second.trazasMcp.every((t) => t.status === 'cached')).toBe(false);
+    expect(second.indicadores.some((i) => i.id === 'dpop-poblacion')).toBe(true);
   });
 });
