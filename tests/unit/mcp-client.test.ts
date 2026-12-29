@@ -492,4 +492,77 @@ describe('Infrastructure: IneMcpClient', () => {
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('precalienta la sesión stdio con warmup() sin abrir un segundo proceso y no rompe si falla al arrancar', async () => {
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'pulso-warmup-'));
+    const startsFile = path.join(tmpDir, 'starts.log');
+    const mockScript = `
+      const fs = require('node:fs');
+      fs.appendFileSync(${JSON.stringify(startsFile)}, 'start\\n');
+      const rl = require('node:readline').createInterface({ input: process.stdin });
+      rl.on('line', (line) => {
+        if (!line.trim()) return;
+        const req = JSON.parse(line);
+        if (typeof req.id !== 'number') return;
+        if (req.method === 'initialize') {
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { protocolVersion: '2024-11-05' } }) + '\\n');
+          return;
+        }
+        const name = req.params && req.params.name;
+        if (name === 'ine_select_multiple_values') {
+          const payload = {
+            results: [
+              { table_id: '29005', group_id: '89616', values: [{ FK_Variable: 19, Id: 2665, Nombre: 'Barcelona' }] },
+              { table_id: '29005', group_id: '89617', values: [{ FK_Variable: 18, Id: 451, Nombre: 'Total' }] },
+            ],
+          };
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text: JSON.stringify(payload) }] } }) + '\\n');
+          return;
+        }
+        if (name === 'ine_select_multiple_table_data') {
+          const payload = {
+            results: [
+              { table_id: '29005', results: [{ Nombre: 'Población', Data: [{ Anyo: 2026, T3_Periodo: 'A', Valor: 1729553 }] }] },
+            ],
+          };
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text: JSON.stringify(payload) }] } }) + '\\n');
+          return;
+        }
+        process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text: '{}' }] } }) + '\\n');
+      });
+    `;
+
+    try {
+      const logger = new ErrorLogger(() => undefined);
+      const client = new IneMcpClient(
+        {
+          command: process.execPath,
+          args: ['-e', mockScript],
+          timeoutMs: 3000,
+          adrhTimeoutMs: 150,
+          cacheTtlSeconds: 60,
+        },
+        logger,
+      );
+      await client.warmup();
+      const barcelona = findTerritorioByCode('08019');
+      expect(barcelona).toBeDefined();
+      if (!barcelona) return;
+
+      const dossier = await client.getDossier(barcelona);
+      expect(dossier.status).toBe('ok');
+      expect(dossier.indicadores.some((item) => item.valor === 1729553)).toBe(true);
+      const starts = readFileSync(startsFile, 'utf8').trim().split('\n').filter(Boolean);
+      expect(starts).toHaveLength(1);
+
+      const brokenClient = new IneMcpClient(
+        { command: 'comando-inexistente-warmup-xyz', args: [], timeoutMs: 1000, cacheTtlSeconds: 60 },
+        logger,
+      );
+      await expect(brokenClient.warmup()).resolves.toBeUndefined();
+      expect((await brokenClient.healthCheck()).ok).toBe(true);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

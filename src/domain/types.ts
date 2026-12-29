@@ -63,4 +63,5 @@ export interface IneDataClient {
   readonly mode: DataMode;
   getDossier(territorio: Territorio): Promise<FichaZonaInmobiliaria>;
   healthCheck(): Promise<HealthStatus>;
+  warmup?(): Promise<void>;
 }
