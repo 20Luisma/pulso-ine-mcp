@@ -10,11 +10,15 @@ import { ListTerritorios } from '../../application/ListTerritorios.js';
 import type { IneDataClient } from '../../domain/types.js';
 import type { ErrorLogger } from '../../infrastructure/ErrorLogger.js';
 import { applySecurityHeaders, sendJson } from './httpHeaders.js';
+import { InMemoryRateLimiter, resolveClientIp } from './rateLimiter.js';
 
 export interface AppServerOptions {
   readonly dataClient: IneDataClient;
   readonly logger: ErrorLogger;
   readonly publicDir: string;
+  readonly rateLimitMax?: number;
+  readonly rateLimitWindowMs?: number;
+  readonly trustProxy?: boolean;
 }
 
 const MIME_TYPES: Readonly<Record<string, string>> = {
@@ -38,6 +42,11 @@ export function createAppServer(options: AppServerOptions): Server {
   const resolvedPublicDir = resolve(publicDir);
   const listTerritorios = new ListTerritorios();
   const getDossier = new GetMunicipioDossier(dataClient);
+  const rateLimiter = new InMemoryRateLimiter(
+    options.rateLimitMax ?? 60,
+    options.rateLimitWindowMs ?? 60_000,
+  );
+  const trustProxy = options.trustProxy ?? process.env.TRUST_PROXY !== 'false';
 
   const handleRequest = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const method = req.method ?? 'GET';
@@ -58,6 +67,15 @@ export function createAppServer(options: AppServerOptions): Server {
         timestamp: new Date().toISOString(),
       });
       return;
+    }
+
+    if (pathname === '/api/territorios' || pathname === '/api/dossier') {
+      const decision = rateLimiter.check(resolveClientIp(req, trustProxy));
+      if (!decision.allowed) {
+        res.setHeader('Retry-After', String(decision.retryAfterSeconds));
+        sendJson(res, 429, { error: 'Demasiadas solicitudes. Intente nuevamente en unos segundos.' });
+        return;
+      }
     }
 
     if (pathname === '/api/territorios') {

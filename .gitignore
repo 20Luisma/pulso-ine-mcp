@@ -10,3 +10,5 @@ storage/.cache/
 !.env.example
 *.log
 .DS_Store
+MEMORY.md
+memory_backups/
