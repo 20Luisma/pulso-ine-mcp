@@ -47,4 +47,7 @@ server.listen(port, host, () => {
     dataMode: mode,
     sentryConfigured: logger.isSentryConfigured(),
   });
+  if (mode === 'mcp') {
+    void dataClient.warmup?.();
+  }
 });

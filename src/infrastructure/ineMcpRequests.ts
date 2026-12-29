@@ -1,4 +1,4 @@
-import type { Territorio } from '../domain/types.js';
+import type { DataMode, FichaZonaInmobiliaria, McpTraceEvent, Territorio } from '../domain/types.js';
 import { selectBestValue, toTvFilter, type IneRawValue } from './ineMcpParser.js';
 
 export interface Step4ResultItem {
@@ -64,6 +64,24 @@ export const INIT_GROUPS_ARGS = {
     ],
   },
 };
+
+export function buildDegradedDossier(
+  territorio: Territorio,
+  dataMode: DataMode,
+  trazasMcp: readonly McpTraceEvent[],
+): FichaZonaInmobiliaria {
+  return {
+    territorio,
+    generatedAt: new Date().toISOString(),
+    dataMode,
+    status: 'degraded',
+    resumenEjecutivo: `No se pudo obtener respuesta del servidor MCP del INE para ${territorio.municipio}. No se muestran cifras inventadas.`,
+    indicadores: [],
+    trazasMcp,
+    aviso:
+      'Servidor es-ine/mcp no disponible o tiempo de espera agotado. Revisa el Inspector MCP para el detalle exacto.',
+  };
+}
 
 export function buildAdrhStep4Requests(territorio: Territorio) {
   return [

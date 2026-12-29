@@ -12,6 +12,7 @@ import type { ErrorLogger } from './ErrorLogger.js';
 import { buildLiveIndicators, type IneStep5TableResult } from './ineMcpParser.js';
 import {
   buildAdrhStep4Requests,
+  buildDegradedDossier,
   buildFastStep4Requests,
   buildStep5Requests,
   extractJsonFromToolResult,
@@ -56,11 +57,24 @@ export class IneMcpClient implements IneDataClient {
   ) {}
 
   private getAdrhTimeoutMs(): number {
-    return this.config.adrhTimeoutMs ?? Math.min(this.config.timeoutMs, 8_000);
+    return this.config.adrhTimeoutMs ?? Math.min(this.config.timeoutMs, 5_000);
   }
 
   private getAdrhCooldownMs(): number {
     return this.config.adrhCooldownMs ?? 10 * 60_000;
+  }
+
+  public async warmup(): Promise<void> {
+    try {
+      await this.runSerialized(async () => {
+        await this.ensureInitializedSession();
+      });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      this.logger.warn('Precalentamiento inicial de sesión es-ine/mcp fallido; se reintentará bajo demanda.', {
+        detail,
+      });
+    }
   }
 
   public async healthCheck(): Promise<HealthStatus> {
@@ -220,6 +234,9 @@ export class IneMcpClient implements IneDataClient {
             detail,
           });
           await this.resetSession();
+          setImmediate(() => {
+            void this.warmup();
+          });
           trazas.push({
             step: 4,
             tool: 'ine_select_multiple_values (30824)',
@@ -293,17 +310,7 @@ export class IneMcpClient implements IneDataClient {
         detail,
       });
 
-      return {
-        territorio,
-        generatedAt: new Date().toISOString(),
-        dataMode: this.mode,
-        status: 'degraded',
-        resumenEjecutivo: `No se pudo obtener respuesta del servidor MCP del INE para ${territorio.municipio}. No se muestran cifras inventadas.`,
-        indicadores: [],
-        trazasMcp: trazas,
-        aviso:
-          'Servidor es-ine/mcp no disponible o tiempo de espera agotado. Revisa el Inspector MCP para el detalle exacto.',
-      };
+      return buildDegradedDossier(territorio, this.mode, trazas);
     }
   }
 
