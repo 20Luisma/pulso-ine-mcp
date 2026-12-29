@@ -1,5 +1,6 @@
 import type { DataMode, FichaZonaInmobiliaria, McpTraceEvent, Territorio } from '../domain/types.js';
 import { selectBestValue, toTvFilter, type IneRawValue } from './ineMcpParser.js';
+import type { McpSessionLike } from './StdioMcpSession.js';
 
 export interface Step4ResultItem {
   readonly table_id?: string;
@@ -64,6 +65,57 @@ export const INIT_GROUPS_ARGS = {
     ],
   },
 };
+
+export async function runSessionInitSteps(
+  client: McpSessionLike,
+  withTimeout: <T>(promise: Promise<T>, label: string) => Promise<T>,
+): Promise<McpTraceEvent[]> {
+  const traces: McpTraceEvent[] = [];
+
+  const s1 = Date.now();
+  await withTimeout(
+    client.callTool({ name: 'ine_select_operation', arguments: INIT_OPERATION_ARGS }),
+    'ine_select_operation',
+  );
+  traces.push({
+    step: 1,
+    tool: 'ine_select_operation',
+    argsSummary: 'queries=["renta hogares","padron","precios vivienda","transmision derechos","hipotecas"]',
+    durationMs: Date.now() - s1,
+    status: 'ok',
+    detail: 'Catálogo de operaciones INE registrado en sesión MCP.',
+  });
+
+  const s2 = Date.now();
+  await withTimeout(
+    client.callTool({ name: 'ine_select_multiple_tables', arguments: INIT_TABLES_ARGS }),
+    'ine_select_multiple_tables',
+  );
+  traces.push({
+    step: 2,
+    tool: 'ine_select_multiple_tables',
+    argsSummary: 'tables=[30824 (ADRH), 29005 (DPOP), 80270 (IPV), 6150 (ETDP), 76317 (HPT)]',
+    durationMs: Date.now() - s2,
+    status: 'ok',
+    detail: '5 tablas oficiales nacionales registradas en FlowState.',
+  });
+
+  const s3 = Date.now();
+  await withTimeout(
+    client.callTool({ name: 'ine_select_multiple_table_groups', arguments: INIT_GROUPS_ARGS }),
+    'ine_select_multiple_table_groups',
+  );
+  traces.push({
+    step: 3,
+    tool: 'ine_select_multiple_table_groups',
+    argsSummary: 'tables=[30824, 29005, 80270, 6150, 76317]',
+    durationMs: Date.now() - s3,
+    status: 'ok',
+    detail: 'Variables territoriales y métricas consultadas en paralelo.',
+  });
+
+  return traces;
+}
 
 export function buildDegradedDossier(
   territorio: Territorio,

@@ -8,6 +8,7 @@ import type {
   McpTraceEvent,
   Territorio,
 } from '../domain/types.js';
+import { AdrhLoader, type AdrhFetcher } from './AdrhLoader.js';
 import type { ErrorLogger } from './ErrorLogger.js';
 import { buildLiveIndicators, type IneStep5TableResult } from './ineMcpParser.js';
 import {
@@ -16,9 +17,7 @@ import {
   buildFastStep4Requests,
   buildStep5Requests,
   extractJsonFromToolResult,
-  INIT_GROUPS_ARGS,
-  INIT_OPERATION_ARGS,
-  INIT_TABLES_ARGS,
+  runSessionInitSteps,
   type Step4ResultItem,
 } from './ineMcpRequests.js';
 import { StdioMcpSession, type McpSessionLike } from './StdioMcpSession.js';
@@ -32,6 +31,10 @@ export interface IneMcpClientConfig {
   readonly timeoutMs: number;
   readonly adrhTimeoutMs?: number;
   readonly adrhCooldownMs?: number;
+  readonly adrhFetcher?: AdrhFetcher;
+  readonly adrhWaitMs?: number;
+  readonly adrhBackgroundTimeoutMs?: number;
+  readonly adrhRetryCooldownMs?: number;
   readonly cacheTtlSeconds: number;
 }
 
@@ -50,11 +53,24 @@ export class IneMcpClient implements IneDataClient {
   private opChain: Promise<void> = Promise.resolve();
   private lastFailure: { readonly detail: string; readonly at: number } | null = null;
   private adrhCooldownUntil = 0;
+  private readonly adrhLoader: AdrhLoader | null;
 
   constructor(
     private readonly config: IneMcpClientConfig,
     private readonly logger: ErrorLogger,
-  ) {}
+  ) {
+    this.adrhLoader = config.adrhFetcher
+      ? new AdrhLoader(
+          config.adrhFetcher,
+          {
+            cacheTtlSeconds: config.cacheTtlSeconds,
+            backgroundTimeoutMs: config.adrhBackgroundTimeoutMs ?? 30_000,
+            retryCooldownMs: config.adrhRetryCooldownMs ?? 60_000,
+          },
+          logger,
+        )
+      : null;
+  }
 
   private getAdrhTimeoutMs(): number {
     return this.config.adrhTimeoutMs ?? Math.min(this.config.timeoutMs, 5_000);
@@ -202,7 +218,20 @@ export class IneMcpClient implements IneDataClient {
       let step4Ms = fast.step4DurationMs;
       let step5Ms = fast.step5DurationMs;
 
-      if (Date.now() < this.adrhCooldownUntil) {
+      const dpopMun = fast.step5Requests
+        .find((r) => r.table_id === '29005')
+        ?.tv.find((v) => v.startsWith('19:'));
+
+      if (this.adrhLoader && dpopMun) {
+        const bg = await this.adrhLoader.resolveWithinWait(
+          territorio,
+          dpopMun,
+          this.config.adrhWaitMs ?? 2_500,
+        );
+        adrhResults = bg.results;
+        trazas.push(bg.trace);
+        partialNotice = bg.partialNotice;
+      } else if (Date.now() < this.adrhCooldownUntil) {
         trazas.push({
           step: 4,
           tool: 'ine_select_multiple_values (30824)',
@@ -283,10 +312,12 @@ export class IneMcpClient implements IneDataClient {
 
       if (indicadores.length > 0) {
         this.lastFailure = null;
-        this.cache.set(territorio.codigoIne, {
-          expiresAt: Date.now() + this.config.cacheTtlSeconds * 1000,
-          value: dossier,
-        });
+        if (!partialNotice) {
+          this.cache.set(territorio.codigoIne, {
+            expiresAt: Date.now() + this.config.cacheTtlSeconds * 1000,
+            value: dossier,
+          });
+        }
       } else {
         this.lastFailure = {
           detail: partialNotice ?? `Sin indicadores devueltos para ${territorio.codigoIne}.`,
@@ -333,50 +364,9 @@ export class IneMcpClient implements IneDataClient {
 
   private async initializeSession(): Promise<McpSessionLike> {
     const client = await this.openSession();
-    const traces: McpTraceEvent[] = [];
-
-    const s1 = Date.now();
-    await this.withTimeout(
-      client.callTool({ name: 'ine_select_operation', arguments: INIT_OPERATION_ARGS }),
-      'ine_select_operation',
+    const traces = await runSessionInitSteps(client, (promise, label) =>
+      this.withTimeout(promise, label),
     );
-    traces.push({
-      step: 1,
-      tool: 'ine_select_operation',
-      argsSummary: 'queries=["renta hogares","padron","precios vivienda","transmision derechos","hipotecas"]',
-      durationMs: Date.now() - s1,
-      status: 'ok',
-      detail: 'Catálogo de operaciones INE registrado en sesión MCP.',
-    });
-
-    const s2 = Date.now();
-    await this.withTimeout(
-      client.callTool({ name: 'ine_select_multiple_tables', arguments: INIT_TABLES_ARGS }),
-      'ine_select_multiple_tables',
-    );
-    traces.push({
-      step: 2,
-      tool: 'ine_select_multiple_tables',
-      argsSummary: 'tables=[30824 (ADRH), 29005 (DPOP), 80270 (IPV), 6150 (ETDP), 76317 (HPT)]',
-      durationMs: Date.now() - s2,
-      status: 'ok',
-      detail: '5 tablas oficiales nacionales registradas en FlowState.',
-    });
-
-    const s3 = Date.now();
-    await this.withTimeout(
-      client.callTool({ name: 'ine_select_multiple_table_groups', arguments: INIT_GROUPS_ARGS }),
-      'ine_select_multiple_table_groups',
-    );
-    traces.push({
-      step: 3,
-      tool: 'ine_select_multiple_table_groups',
-      argsSummary: 'tables=[30824, 29005, 80270, 6150, 76317]',
-      durationMs: Date.now() - s3,
-      status: 'ok',
-      detail: 'Variables territoriales y métricas consultadas en paralelo.',
-    });
-
     this.client = client;
     this.initTraces = traces;
     this.sessionInitialized = true;
