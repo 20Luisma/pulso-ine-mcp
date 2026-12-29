@@ -62,7 +62,7 @@ function buildSearchKeys(municipio: string): readonly string[] {
   const canonical = canonicalizeMunicipio(municipio);
   keys.add(canonical);
   keys.add(stripLeadingArticle(canonical));
-  if (canonical.includes('/')) {
+  if (canonical.includes('/') && !canonical.startsWith('poblacion en municipios desaparecidos')) {
     const parts = canonical.split('/').map((part) => part.trim()).filter(Boolean);
     if (parts.length === 2) {
       keys.add(`${parts[1]}/${parts[0]}`);
@@ -104,6 +104,10 @@ export function listMunicipiosByProvincia(provincia: string): readonly Territori
   return CATALOGO_TERRITORIOS.filter((item) => item.provincia === provincia);
 }
 
+function isResidualTerritorio(item: Territorio): boolean {
+  return item.codigoIne.endsWith('999');
+}
+
 export function searchTerritorios(query: string, limit = 25): readonly Territorio[] {
   const normalized = normalizeText(query);
   if (!normalized) {
@@ -117,10 +121,21 @@ export function searchTerritorios(query: string, limit = 25): readonly Territori
   const prefix: Territorio[] = [];
   const contains: Territorio[] = [];
   const byProv: Territorio[] = [];
+  const residual: Territorio[] = [];
 
   for (const entry of SEARCH_INDEX) {
     const { item, keys, prov } = entry;
-    if (item.codigoIne === normalized || keys.some((k) => queryVariants.includes(k))) {
+    if (item.codigoIne === normalized) {
+      exact.push(item);
+    } else if (isResidualTerritorio(item)) {
+      if (
+        item.codigoIne.startsWith(normalized) ||
+        keys.some((k) => queryVariants.some((q) => k.startsWith(q) || k.includes(q))) ||
+        prov.includes(normalized)
+      ) {
+        residual.push(item);
+      }
+    } else if (keys.some((k) => queryVariants.includes(k))) {
       exact.push(item);
     } else if (
       item.codigoIne.startsWith(normalized) ||
@@ -134,5 +149,5 @@ export function searchTerritorios(query: string, limit = 25): readonly Territori
     }
   }
 
-  return [...exact, ...prefix, ...contains, ...byProv].slice(0, limit);
+  return [...exact, ...prefix, ...contains, ...byProv, ...residual].slice(0, limit);
 }
