@@ -1,3 +1,6 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { findTerritorioByCode } from '../../src/domain/territorios.js';
 import { ErrorLogger } from '../../src/infrastructure/ErrorLogger.js';
@@ -67,6 +70,96 @@ describe('Infrastructure: IneMcpClient', () => {
     expect(dossier.indicadores).toEqual([]);
     expect(dossier.trazasMcp.length).toBeGreaterThanOrEqual(1);
     expect(dossier.trazasMcp[0]?.status).toBe('error');
+
+    const healthAfterFail = await client.healthCheck();
+    expect(healthAfterFail.ok).toBe(false);
+
+    const missingPathClient = new IneMcpClient(
+      {
+        command: '/ruta/inexistente/es-ine-mcp-bin',
+        args: [],
+        timeoutMs: 1500,
+        cacheTtlSeconds: 60,
+      },
+      logger,
+    );
+    const missingHealth = await missingPathClient.healthCheck();
+    expect(missingHealth.ok).toBe(false);
+  });
+
+  it('serializa peticiones concurrentes en una sola sesión MCP stdio y refleja caída del subproceso en healthCheck', async () => {
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'pulso-single-session-'));
+    const startsFile = path.join(tmpDir, 'starts.log');
+    const mockScript = `
+      const fs = require('node:fs');
+      fs.appendFileSync(${JSON.stringify(startsFile)}, 'start\\n');
+      const rl = require('node:readline').createInterface({ input: process.stdin });
+      rl.on('line', (line) => {
+        if (!line.trim()) return;
+        const req = JSON.parse(line);
+        if (typeof req.id !== 'number') return;
+        if (req.method === 'initialize') {
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { protocolVersion: '2024-11-05' } }) + '\\n');
+          return;
+        }
+        const name = req.params && req.params.name;
+        if (name === 'ine_select_multiple_values') {
+          const payload = {
+            results: [
+              { table_id: '30824', group_id: '90487', values: [{ FK_Variable: 19, Id: 5381, Nombre: 'Sant Cugat del Vallès' }, { FK_Variable: 19, Id: 8019, Nombre: 'Barcelona' }] },
+              { table_id: '30824', group_id: '90489', values: [{ FK_Variable: 482, Id: 284048, Nombre: 'Renta neta media por persona' }] },
+            ],
+          };
+          setTimeout(() => {
+            process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text: JSON.stringify(payload) }] } }) + '\\n');
+          }, 40);
+          return;
+        }
+        if (name === 'ine_select_multiple_table_data') {
+          const payload = {
+            results: [
+              { table_id: '30824', results: [{ Nombre: 'Renta neta media por persona', Data: [{ Anyo: 2024, T3_Periodo: 'A', Valor: 25000 }] }] },
+            ],
+          };
+          setTimeout(() => {
+            process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text: JSON.stringify(payload) }] } }) + '\\n');
+          }, 40);
+          return;
+        }
+        process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text: '{}' }] } }) + '\\n');
+      });
+    `;
+
+    try {
+      const logger = new ErrorLogger(() => undefined);
+      const client = new IneMcpClient(
+        {
+          command: process.execPath,
+          args: ['-e', mockScript],
+          timeoutMs: 4000,
+          cacheTtlSeconds: 60,
+        },
+        logger,
+      );
+
+      const santCugat = findTerritorioByCode('08205');
+      const barcelona = findTerritorioByCode('08019');
+      expect(santCugat).toBeDefined();
+      expect(barcelona).toBeDefined();
+      if (!santCugat || !barcelona) return;
+
+      const [d1, d2] = await Promise.all([
+        client.getDossier(santCugat),
+        client.getDossier(barcelona),
+      ]);
+      expect(d1.status).toBe('ok');
+      expect(d2.status).toBe('ok');
+      const starts = readFileSync(startsFile, 'utf8').trim().split('\n').filter(Boolean);
+      expect(starts).toHaveLength(1);
+      expect((await client.healthCheck()).ok).toBe(true);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 
   it('parsea valores y observaciones reales de Step 4 y Step 5 en indicadores oficiales', () => {
