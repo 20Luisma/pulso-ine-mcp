@@ -8,6 +8,63 @@ export interface Step4ResultItem {
   readonly selected_values?: readonly IneRawValue[];
 }
 
+interface McpToolResponseText {
+  readonly type: string;
+  readonly text?: string;
+}
+
+export function extractJsonFromToolResult(result: unknown): Record<string, unknown> | null {
+  if (!result || typeof result !== 'object' || !('content' in result)) {
+    return null;
+  }
+  const content = (result as { content?: unknown }).content;
+  if (!Array.isArray(content)) {
+    return null;
+  }
+  const textBlock = content.find(
+    (item): item is McpToolResponseText =>
+      typeof item === 'object' && item !== null && 'text' in item && typeof item.text === 'string',
+  );
+  if (!textBlock?.text) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(textBlock.text);
+    return typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+export const INIT_OPERATION_ARGS = {
+  params: { queries: ['renta hogares', 'padron', 'precios vivienda', 'transmision derechos', 'hipotecas'] },
+};
+
+export const INIT_TABLES_ARGS = {
+  params: {
+    operations: [
+      { operation_id: '353', queries: ['30824'] },
+      { operation_id: '22', queries: ['29005'] },
+      { operation_id: '15', queries: ['80270'] },
+      { operation_id: '7', queries: ['6150'] },
+      { operation_id: '40', queries: ['76317'] },
+    ],
+    top_n: 15,
+  },
+};
+
+export const INIT_GROUPS_ARGS = {
+  params: {
+    requests: [
+      { table_id: '30824' },
+      { table_id: '29005' },
+      { table_id: '80270' },
+      { table_id: '6150' },
+      { table_id: '76317' },
+    ],
+  },
+};
+
 export function buildAdrhStep4Requests(territorio: Territorio) {
   return [
     { table_id: '30824', group_id: '90487', queries: [territorio.municipio, territorio.codigoIne], top_n: 8 },

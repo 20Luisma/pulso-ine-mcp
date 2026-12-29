@@ -35,6 +35,10 @@ describe('Domain: territorios y métricas', () => {
     expect(searchTerritorios('A Coruña')[0]?.codigoIne).toBe('15030');
     expect(searchTerritorios('Las Palmas de Gran Canaria')[0]?.codigoIne).toBe('35016');
     expect(searchTerritorios('Alicante/Alacant')[0]?.codigoIne).toBe('03014');
+    expect(searchTerritorios('València')[0]?.codigoIne).toBe('46250');
+    expect(searchTerritorios('Valencia')[0]?.codigoIne).toBe('46250');
+    expect(searchTerritorios('Sevilla', 5).some((item) => item.codigoIne === '41999')).toBe(false);
+    expect(searchTerritorios('46999')[0]?.codigoIne).toBe('46999');
     expect(searchTerritorios('')).toEqual([]);
   });
 

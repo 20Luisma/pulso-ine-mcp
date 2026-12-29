@@ -409,4 +409,87 @@ describe('Infrastructure: IneMcpClient', () => {
     expect(dFail2.trazasMcp.some((t) => t.status === 'error')).toBe(true);
     expect(callCount).toBe(0);
   });
+
+  it('aplica adrhTimeoutMs independiente y activa enfriamiento temporal para no repetir timeouts en 30824', async () => {
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'pulso-adrh-cooldown-'));
+    const adrhLog = path.join(tmpDir, 'adrh.log');
+    const mockScript = `
+      const fs = require('node:fs');
+      const rl = require('node:readline').createInterface({ input: process.stdin });
+      rl.on('line', (line) => {
+        if (!line.trim()) return;
+        const req = JSON.parse(line);
+        if (typeof req.id !== 'number') return;
+        if (req.method === 'initialize') {
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { protocolVersion: '2024-11-05' } }) + '\\n');
+          return;
+        }
+        const name = req.params && req.params.name;
+        const requests = (req.params && req.params.arguments && req.params.arguments.params && req.params.arguments.params.requests) || [];
+        if (name === 'ine_select_multiple_values') {
+          if (requests.some((r) => r.table_id === '30824')) {
+            fs.appendFileSync(${JSON.stringify(adrhLog)}, 'adrh\\n');
+            return; // cuelgue intencional de ADRH
+          }
+          const payload = {
+            results: [
+              { table_id: '29005', group_id: '89616', values: [{ FK_Variable: 19, Id: 1796, Nombre: "Hospitalet de Llobregat, L'" }, { FK_Variable: 19, Id: 2665, Nombre: 'Barcelona' }] },
+              { table_id: '29005', group_id: '89617', values: [{ FK_Variable: 18, Id: 451, Nombre: 'Total' }] },
+            ],
+          };
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text: JSON.stringify(payload) }] } }) + '\\n');
+          return;
+        }
+        if (name === 'ine_select_multiple_table_data') {
+          const payload = {
+            results: [
+              { table_id: '29005', results: [{ Nombre: 'Población', Data: [{ Anyo: 2026, T3_Periodo: 'A', Valor: 298535 }] }] },
+            ],
+          };
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text: JSON.stringify(payload) }] } }) + '\\n');
+          return;
+        }
+        process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text: '{}' }] } }) + '\\n');
+      });
+    `;
+
+    try {
+      const logger = new ErrorLogger(() => undefined);
+      const client = new IneMcpClient(
+        {
+          command: process.execPath,
+          args: ['-e', mockScript],
+          timeoutMs: 4000,
+          adrhTimeoutMs: 150,
+          adrhCooldownMs: 60_000,
+          cacheTtlSeconds: 60,
+        },
+        logger,
+      );
+      const hospitalet = findTerritorioByCode('08101');
+      const barcelona = findTerritorioByCode('08019');
+      expect(hospitalet).toBeDefined();
+      expect(barcelona).toBeDefined();
+      if (!hospitalet || !barcelona) return;
+
+      const start = Date.now();
+      const first = await client.getDossier(hospitalet);
+      const elapsed = Date.now() - start;
+
+      expect(elapsed).toBeLessThan(1500);
+      expect(first.status).toBe('ok');
+      expect(first.indicadores.some((item) => item.valor === 298535)).toBe(true);
+      expect(first.aviso).toContain('30824');
+
+      const second = await client.getDossier(barcelona);
+      expect(second.status).toBe('ok');
+      expect(second.aviso).toContain('enfriamiento');
+      expect((await client.healthCheck()).ok).toBe(true);
+
+      const adrhCalls = readFileSync(adrhLog, 'utf8').trim().split('\n').filter(Boolean);
+      expect(adrhCalls).toHaveLength(1);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

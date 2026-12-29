@@ -14,49 +14,29 @@ import {
   buildAdrhStep4Requests,
   buildFastStep4Requests,
   buildStep5Requests,
+  extractJsonFromToolResult,
+  INIT_GROUPS_ARGS,
+  INIT_OPERATION_ARGS,
+  INIT_TABLES_ARGS,
   type Step4ResultItem,
 } from './ineMcpRequests.js';
 import { StdioMcpSession, type McpSessionLike } from './StdioMcpSession.js';
+
+export { extractJsonFromToolResult };
 
 export interface IneMcpClientConfig {
   readonly command: string;
   readonly args: readonly string[];
   readonly httpUrl?: string;
   readonly timeoutMs: number;
+  readonly adrhTimeoutMs?: number;
+  readonly adrhCooldownMs?: number;
   readonly cacheTtlSeconds: number;
 }
 
 interface CacheEntry {
   readonly expiresAt: number;
   readonly value: FichaZonaInmobiliaria;
-}
-
-interface McpToolResponseText {
-  readonly type: string;
-  readonly text?: string;
-}
-
-export function extractJsonFromToolResult(result: unknown): Record<string, unknown> | null {
-  if (!result || typeof result !== 'object' || !('content' in result)) {
-    return null;
-  }
-  const content = (result as { content?: unknown }).content;
-  if (!Array.isArray(content)) {
-    return null;
-  }
-  const textBlock = content.find(
-    (item): item is McpToolResponseText =>
-      typeof item === 'object' && item !== null && 'text' in item && typeof item.text === 'string',
-  );
-  if (!textBlock?.text) {
-    return null;
-  }
-  try {
-    const parsed: unknown = JSON.parse(textBlock.text);
-    return typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : null;
-  } catch {
-    return null;
-  }
 }
 
 export class IneMcpClient implements IneDataClient {
@@ -68,11 +48,20 @@ export class IneMcpClient implements IneDataClient {
   private initPromise: Promise<McpSessionLike> | null = null;
   private opChain: Promise<void> = Promise.resolve();
   private lastFailure: { readonly detail: string; readonly at: number } | null = null;
+  private adrhCooldownUntil = 0;
 
   constructor(
     private readonly config: IneMcpClientConfig,
     private readonly logger: ErrorLogger,
   ) {}
+
+  private getAdrhTimeoutMs(): number {
+    return this.config.adrhTimeoutMs ?? Math.min(this.config.timeoutMs, 8_000);
+  }
+
+  private getAdrhCooldownMs(): number {
+    return this.config.adrhCooldownMs ?? 10 * 60_000;
+  }
 
   public async healthCheck(): Promise<HealthStatus> {
     if (this.client && this.client.isAlive && !this.client.isAlive()) {
@@ -147,6 +136,7 @@ export class IneMcpClient implements IneDataClient {
     territorio: Territorio,
     step4Requests: ReturnType<typeof buildFastStep4Requests>,
     label: string,
+    timeoutMs: number = this.config.timeoutMs,
   ): Promise<{
     step5Requests: Array<{ table_id: string; tv: string[]; nult: number }>;
     step5Results: readonly IneStep5TableResult[];
@@ -160,6 +150,7 @@ export class IneMcpClient implements IneDataClient {
         arguments: { params: { requests: step4Requests } },
       }),
       `ine_select_multiple_values (${label})`,
+      timeoutMs,
     );
     const step4DurationMs = Date.now() - step4Start;
     const step4Json = extractJsonFromToolResult(step4Raw);
@@ -175,6 +166,7 @@ export class IneMcpClient implements IneDataClient {
               arguments: { params: { requests: step5Requests, det: 0, tip: 'A' } },
             }),
             `ine_select_multiple_table_data (${label})`,
+            timeoutMs,
           )
         : null;
     const step5DurationMs = Date.now() - step5Start;
@@ -196,29 +188,49 @@ export class IneMcpClient implements IneDataClient {
       let step4Ms = fast.step4DurationMs;
       let step5Ms = fast.step5DurationMs;
 
-      try {
-        const adrh = await this.runTablePhase(client, territorio, buildAdrhStep4Requests(territorio), '30824');
-        adrhResults = adrh.step5Results;
-        adrhRequests = adrh.step5Requests;
-        step4Ms += adrh.step4DurationMs;
-        step5Ms += adrh.step5DurationMs;
-      } catch (adrhErr) {
-        const detail = adrhErr instanceof Error ? adrhErr.message : String(adrhErr);
-        this.logger.warn?.('Tabla ADRH (30824) omitida por fallo/timeout; se mantienen tablas rápidas.', {
-          codigoIne: territorio.codigoIne,
-          detail,
-        });
-        await this.resetSession();
+      if (Date.now() < this.adrhCooldownUntil) {
         trazas.push({
           step: 4,
           tool: 'ine_select_multiple_values (30824)',
           argsSummary: `municipio=${territorio.municipio} (${territorio.codigoIne})`,
           durationMs: 0,
           status: 'error',
-          detail,
+          detail: 'ADRH (30824) en enfriamiento temporal tras timeout previo.',
         });
         partialNotice =
-          'La tabla ADRH (30824) agotó el tiempo de espera en INEbase; se muestran los restantes indicadores oficiales disponibles.';
+          'La tabla ADRH (30824) está temporalmente en enfriamiento tras un timeout en INEbase; se muestran los restantes indicadores oficiales disponibles.';
+      } else {
+        try {
+          const adrh = await this.runTablePhase(
+            client,
+            territorio,
+            buildAdrhStep4Requests(territorio),
+            '30824',
+            this.getAdrhTimeoutMs(),
+          );
+          adrhResults = adrh.step5Results;
+          adrhRequests = adrh.step5Requests;
+          step4Ms += adrh.step4DurationMs;
+          step5Ms += adrh.step5DurationMs;
+        } catch (adrhErr) {
+          this.adrhCooldownUntil = Date.now() + this.getAdrhCooldownMs();
+          const detail = adrhErr instanceof Error ? adrhErr.message : String(adrhErr);
+          this.logger.warn('Tabla ADRH (30824) omitida por fallo/timeout; se mantienen tablas rápidas.', {
+            codigoIne: territorio.codigoIne,
+            detail,
+          });
+          await this.resetSession();
+          trazas.push({
+            step: 4,
+            tool: 'ine_select_multiple_values (30824)',
+            argsSummary: `municipio=${territorio.municipio} (${territorio.codigoIne})`,
+            durationMs: 0,
+            status: 'error',
+            detail,
+          });
+          partialNotice =
+            'La tabla ADRH (30824) agotó el tiempo de espera en INEbase; se muestran los restantes indicadores oficiales disponibles.';
+        }
       }
 
       const allRequests = [...adrhRequests, ...fast.step5Requests];
@@ -318,12 +330,7 @@ export class IneMcpClient implements IneDataClient {
 
     const s1 = Date.now();
     await this.withTimeout(
-      client.callTool({
-        name: 'ine_select_operation',
-        arguments: {
-          params: { queries: ['renta hogares', 'padron', 'precios vivienda', 'transmision derechos', 'hipotecas'] },
-        },
-      }),
+      client.callTool({ name: 'ine_select_operation', arguments: INIT_OPERATION_ARGS }),
       'ine_select_operation',
     );
     traces.push({
@@ -337,21 +344,7 @@ export class IneMcpClient implements IneDataClient {
 
     const s2 = Date.now();
     await this.withTimeout(
-      client.callTool({
-        name: 'ine_select_multiple_tables',
-        arguments: {
-          params: {
-            operations: [
-              { operation_id: '353', queries: ['30824'] },
-              { operation_id: '22', queries: ['29005'] },
-              { operation_id: '15', queries: ['80270'] },
-              { operation_id: '7', queries: ['6150'] },
-              { operation_id: '40', queries: ['76317'] },
-            ],
-            top_n: 15,
-          },
-        },
-      }),
+      client.callTool({ name: 'ine_select_multiple_tables', arguments: INIT_TABLES_ARGS }),
       'ine_select_multiple_tables',
     );
     traces.push({
@@ -365,20 +358,7 @@ export class IneMcpClient implements IneDataClient {
 
     const s3 = Date.now();
     await this.withTimeout(
-      client.callTool({
-        name: 'ine_select_multiple_table_groups',
-        arguments: {
-          params: {
-            requests: [
-              { table_id: '30824' },
-              { table_id: '29005' },
-              { table_id: '80270' },
-              { table_id: '6150' },
-              { table_id: '76317' },
-            ],
-          },
-        },
-      }),
+      client.callTool({ name: 'ine_select_multiple_table_groups', arguments: INIT_GROUPS_ARGS }),
       'ine_select_multiple_table_groups',
     );
     traces.push({
@@ -427,12 +407,16 @@ export class IneMcpClient implements IneDataClient {
     return stdio;
   }
 
-  private async withTimeout<T>(promise: Promise<T>, label: string): Promise<T> {
+  private async withTimeout<T>(
+    promise: Promise<T>,
+    label: string,
+    timeoutMs: number = this.config.timeoutMs,
+  ): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeoutPromise = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
-        reject(new Error(`Timeout (${this.config.timeoutMs} ms) en operación MCP '${label}'.`));
-      }, this.config.timeoutMs);
+        reject(new Error(`Timeout (${timeoutMs} ms) en operación MCP '${label}'.`));
+      }, timeoutMs);
     });
 
     try {
