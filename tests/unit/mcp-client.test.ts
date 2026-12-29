@@ -316,4 +316,97 @@ describe('Infrastructure: IneMcpClient', () => {
     const cachedDossier = await client.getDossier(santCugat);
     expect(cachedDossier.trazasMcp.every((t) => t.status === 'cached')).toBe(true);
   });
+
+  it('sirve tablas rápidas si ADRH (30824) hace timeout, mantiene lastFailure tras init y no cachea degradados', async () => {
+    const mockScript = `
+      const rl = require('node:readline').createInterface({ input: process.stdin });
+      rl.on('line', (line) => {
+        if (!line.trim()) return;
+        const req = JSON.parse(line);
+        if (typeof req.id !== 'number') return;
+        if (req.method === 'initialize') {
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { protocolVersion: '2024-11-05' } }) + '\\n');
+          return;
+        }
+        const name = req.params && req.params.name;
+        const requests = (req.params && req.params.arguments && req.params.arguments.params && req.params.arguments.params.requests) || [];
+        if (name === 'ine_select_multiple_values') {
+          const isAdrh = requests.some((r) => r.table_id === '30824');
+          if (isAdrh) {
+            return; // simula cuelgue de 30824/90487 (> timeoutMs)
+          }
+          const payload = {
+            results: [
+              { table_id: '29005', group_id: '89616', values: [{ FK_Variable: 19, Id: 1796, Nombre: "Hospitalet de Llobregat, L'" }] },
+              { table_id: '29005', group_id: '89617', values: [{ FK_Variable: 18, Id: 451, Nombre: 'Total' }] },
+            ],
+          };
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text: JSON.stringify(payload) }] } }) + '\\n');
+          return;
+        }
+        if (name === 'ine_select_multiple_table_data') {
+          const payload = {
+            results: [
+              { table_id: '29005', results: [{ Nombre: 'Población', Data: [{ Anyo: 2026, T3_Periodo: 'A', Valor: 298535 }] }] },
+            ],
+          };
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text: JSON.stringify(payload) }] } }) + '\\n');
+          return;
+        }
+        process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text: '{}' }] } }) + '\\n');
+      });
+    `;
+
+    const logger = new ErrorLogger(() => undefined);
+    const client = new IneMcpClient(
+      { command: process.execPath, args: ['-e', mockScript], timeoutMs: 250, cacheTtlSeconds: 60 },
+      logger,
+    );
+    const hospitalet = findTerritorioByCode('08101');
+    expect(hospitalet).toBeDefined();
+    if (!hospitalet) return;
+
+    const dossier = await client.getDossier(hospitalet);
+    expect(dossier.status).toBe('ok');
+    expect(dossier.indicadores.length).toBeGreaterThanOrEqual(1);
+    expect(dossier.aviso).toContain('30824');
+    expect((await client.healthCheck()).ok).toBe(true);
+
+    // Verifica que un fallo total no se cachea y que init no limpia lastFailure
+    let callCount = 0;
+    const failScript = `
+      const rl = require('node:readline').createInterface({ input: process.stdin });
+      rl.on('line', (line) => {
+        if (!line.trim()) return;
+        const req = JSON.parse(line);
+        if (typeof req.id !== 'number') return;
+        if (req.method === 'initialize') {
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { protocolVersion: '2024-11-05' } }) + '\\n');
+          return;
+        }
+        const name = req.params && req.params.name;
+        if (name === 'ine_select_multiple_values') {
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text: '{"results":[]}' }] } }) + '\\n');
+          return;
+        }
+        process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text: '{}' }] } }) + '\\n');
+      });
+    `;
+    const failingClient = new IneMcpClient(
+      {
+        command: process.execPath,
+        args: ['-e', failScript],
+        timeoutMs: 2000,
+        cacheTtlSeconds: 60,
+      },
+      logger,
+    );
+    const dFail1 = await failingClient.getDossier(hospitalet);
+    expect(dFail1.status).toBe('degraded');
+    expect((await failingClient.healthCheck()).ok).toBe(false);
+    const dFail2 = await failingClient.getDossier(hospitalet);
+    expect(dFail2.status).toBe('degraded');
+    expect(dFail2.trazasMcp.some((t) => t.status === 'error')).toBe(true);
+    expect(callCount).toBe(0);
+  });
 });

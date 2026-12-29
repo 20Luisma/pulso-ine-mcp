@@ -1,3 +1,4 @@
+import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -162,5 +163,21 @@ describe('Web Interface: servidor HTTP y seguridad', () => {
       limitedServer.closeAllConnections();
       await new Promise<void>((resolveClose) => limitedServer.close(() => resolveClose()));
     }
+  });
+
+  it('devuelve 400 (no 500) ante URLs malformadas como //[' , async () => {
+    const port = Number(new URL(baseUrl).port);
+    const status = await new Promise<number>((resolveStatus, reject) => {
+      const req = http.request({ host: '127.0.0.1', port, method: 'GET', path: '//[' }, (res) => {
+        res.resume();
+        res.on('end', () => resolveStatus(res.statusCode ?? 0));
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    expect(status).toBe(400);
+
+    const badEncode = await fetch(`${baseUrl}/%E0%A4%A`);
+    expect(badEncode.status).toBe(400);
   });
 });

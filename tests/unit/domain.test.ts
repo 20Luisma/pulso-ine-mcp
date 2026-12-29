@@ -30,6 +30,11 @@ describe('Domain: territorios y métricas', () => {
 
     const search = searchTerritorios('sant cugat');
     expect(search.some((item) => item.codigoIne === '08205')).toBe(true);
+    expect(searchTerritorios("L'Hospitalet de Llobregat")[0]?.codigoIne).toBe('08101');
+    expect(searchTerritorios("Hospitalet de Llobregat, L'")[0]?.codigoIne).toBe('08101');
+    expect(searchTerritorios('A Coruña')[0]?.codigoIne).toBe('15030');
+    expect(searchTerritorios('Las Palmas de Gran Canaria')[0]?.codigoIne).toBe('35016');
+    expect(searchTerritorios('Alicante/Alacant')[0]?.codigoIne).toBe('03014');
     expect(searchTerritorios('')).toEqual([]);
   });
 

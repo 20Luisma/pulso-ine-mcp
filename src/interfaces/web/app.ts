@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { extname, normalize, resolve } from 'node:path';
+import { extname, normalize, resolve, sep } from 'node:path';
 import {
   DomainValidationError,
   GetMunicipioDossier,
@@ -55,7 +55,13 @@ export function createAppServer(options: AppServerOptions): Server {
       return;
     }
 
-    const parsedUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
+    } catch {
+      sendJson(res, 400, { error: 'invalid_url', message: 'URL de solicitud no válida.' });
+      return;
+    }
     const pathname = parsedUrl.pathname;
 
     if (pathname === '/api/health') {
@@ -113,7 +119,7 @@ export function createAppServer(options: AppServerOptions): Server {
       return;
     }
 
-    await serveStaticFile(pathname, resolvedPublicDir, res);
+    await serveStaticFile(pathname, resolvedPublicDir, res, method === 'HEAD');
   };
 
   return createServer((req, res) => {
@@ -130,12 +136,24 @@ async function serveStaticFile(
   pathname: string,
   resolvedPublicDir: string,
   res: ServerResponse,
+  headOnly = false,
 ): Promise<void> {
-  const relativePath = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
+  let decodedPath: string;
+  try {
+    decodedPath = decodeURIComponent(pathname);
+  } catch {
+    sendJson(res, 400, { error: 'invalid_path' });
+    return;
+  }
+  if (decodedPath.includes('\0')) {
+    sendJson(res, 400, { error: 'invalid_path' });
+    return;
+  }
+  const relativePath = decodedPath === '/' ? 'index.html' : decodedPath.replace(/^\/+/, '');
   const normalized = normalize(relativePath);
   const fullPath = resolve(resolvedPublicDir, normalized);
 
-  if (!fullPath.startsWith(resolvedPublicDir)) {
+  if (fullPath !== resolvedPublicDir && !fullPath.startsWith(`${resolvedPublicDir}${sep}`)) {
     sendJson(res, 403, { error: 'Acceso denegado.' });
     return;
   }
@@ -149,10 +167,10 @@ async function serveStaticFile(
       'Content-Type': mimeType,
       'Cache-Control': staticCacheControl(ext),
     });
-    res.end(content);
+    res.end(headOnly ? undefined : content);
   } catch {
     applySecurityHeaders(res);
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end('Recurso no encontrado (404).');
+    res.end(headOnly ? undefined : 'Recurso no encontrado (404).');
   }
 }
