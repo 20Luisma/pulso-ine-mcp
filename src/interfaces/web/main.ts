@@ -15,6 +15,9 @@ const mode = (process.env.INE_DATA_MODE ?? 'stub').trim().toLowerCase();
 async function createDataClient(): Promise<IneDataClient> {
   if (mode === 'mcp') {
     const { createIneBaseAdrhFetcher } = await import('../../infrastructure/AdrhLoader.js');
+    const { createIneBaseMunicipalityIndexFetcher } = await import(
+      '../../infrastructure/IneMunicipalityIndex.js'
+    );
     const { IneMcpClient } = await import('../../infrastructure/IneMcpClient.js');
     const httpUrl = process.env.INE_MCP_URL?.trim();
     const argsRaw = process.env.INE_MCP_ARGS?.trim() ?? '';
@@ -25,6 +28,7 @@ async function createDataClient(): Promise<IneDataClient> {
         ...(httpUrl ? { httpUrl } : {}),
         timeoutMs: Number(process.env.INE_MCP_TIMEOUT_MS ?? 45_000),
         adrhFetcher: createIneBaseAdrhFetcher(),
+        municipalityIndexFetcher: createIneBaseMunicipalityIndexFetcher(),
         adrhWaitMs: Number(process.env.INE_ADRH_WAIT_MS ?? 2_500),
         adrhBackgroundTimeoutMs: Number(process.env.INE_ADRH_BG_TIMEOUT_MS ?? 30_000),
         cacheTtlSeconds: Number(process.env.INE_CACHE_TTL_SECONDS ?? 900),

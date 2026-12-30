@@ -10,6 +10,7 @@ import type {
 } from '../domain/types.js';
 import { AdrhLoader, type AdrhFetcher } from './AdrhLoader.js';
 import type { ErrorLogger } from './ErrorLogger.js';
+import { IneMunicipalityIndex, type MunicipalityIndexFetcher } from './IneMunicipalityIndex.js';
 import { buildLiveIndicators, type IneStep5TableResult } from './ineMcpParser.js';
 import {
   buildAdrhStep4Requests,
@@ -35,6 +36,7 @@ export interface IneMcpClientConfig {
   readonly adrhWaitMs?: number;
   readonly adrhBackgroundTimeoutMs?: number;
   readonly adrhRetryCooldownMs?: number;
+  readonly municipalityIndexFetcher?: MunicipalityIndexFetcher;
   readonly cacheTtlSeconds: number;
 }
 
@@ -54,11 +56,15 @@ export class IneMcpClient implements IneDataClient {
   private lastFailure: { readonly detail: string; readonly at: number } | null = null;
   private adrhCooldownUntil = 0;
   private readonly adrhLoader: AdrhLoader | null;
+  private readonly munIndex: IneMunicipalityIndex | null;
 
   constructor(
     private readonly config: IneMcpClientConfig,
     private readonly logger: ErrorLogger,
   ) {
+    this.munIndex = config.municipalityIndexFetcher
+      ? new IneMunicipalityIndex(config.municipalityIndexFetcher, {}, logger)
+      : null;
     this.adrhLoader = config.adrhFetcher
       ? new AdrhLoader(
           config.adrhFetcher,
@@ -81,6 +87,7 @@ export class IneMcpClient implements IneDataClient {
   }
 
   public async warmup(): Promise<void> {
+    void this.munIndex?.warmup();
     try {
       await this.runSerialized(async () => {
         await this.ensureInitializedSession();
@@ -167,6 +174,7 @@ export class IneMcpClient implements IneDataClient {
     step4Requests: ReturnType<typeof buildFastStep4Requests>,
     label: string,
     timeoutMs: number = this.config.timeoutMs,
+    resolvedMunFilter?: string,
   ): Promise<{
     step5Requests: Array<{ table_id: string; tv: string[]; nult: number }>;
     step5Results: readonly IneStep5TableResult[];
@@ -185,7 +193,7 @@ export class IneMcpClient implements IneDataClient {
     const step4DurationMs = Date.now() - step4Start;
     const step4Json = extractJsonFromToolResult(step4Raw);
     const step4Results = (step4Json?.results as readonly Step4ResultItem[] | undefined) ?? [];
-    const step5Requests = buildStep5Requests(territorio, step4Results);
+    const step5Requests = buildStep5Requests(territorio, step4Results, resolvedMunFilter);
 
     const step5Start = Date.now();
     const step5Raw =
@@ -211,7 +219,8 @@ export class IneMcpClient implements IneDataClient {
       const client = await this.ensureInitializedSession();
       trazas.push(...this.initTraces.map((t) => ({ ...t, status: 'cached' as const })));
 
-      const fast = await this.runTablePhase(client, territorio, buildFastStep4Requests(territorio), 'fast');
+      const resolvedMun = await this.munIndex?.resolveFilter(territorio.codigoIne);
+      const fast = await this.runTablePhase(client, territorio, buildFastStep4Requests(territorio), 'fast', this.config.timeoutMs, resolvedMun);
       let adrhResults: readonly IneStep5TableResult[] = [];
       let adrhRequests: Array<{ table_id: string; tv: string[]; nult: number }> = [];
       let partialNotice: string | undefined;
@@ -250,6 +259,7 @@ export class IneMcpClient implements IneDataClient {
             buildAdrhStep4Requests(territorio),
             '30824',
             this.getAdrhTimeoutMs(),
+            resolvedMun,
           );
           adrhResults = adrh.step5Results;
           adrhRequests = adrh.step5Requests;

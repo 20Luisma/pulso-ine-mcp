@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { findTerritorioByCode } from '../../src/domain/territorios.js';
 import { createIneBaseAdrhFetcher, type AdrhFetcher } from '../../src/infrastructure/AdrhLoader.js';
 import { ErrorLogger } from '../../src/infrastructure/ErrorLogger.js';
+import { IneMunicipalityIndex } from '../../src/infrastructure/IneMunicipalityIndex.js';
 import { extractJsonFromToolResult, IneMcpClient } from '../../src/infrastructure/IneMcpClient.js';
 import {
   buildLiveIndicators,
@@ -770,5 +771,157 @@ describe('Infrastructure: IneMcpClient', () => {
     const second = await client.getDossier(hospitalet);
     expect(second.trazasMcp.every((t) => t.status === 'cached')).toBe(false);
     expect(second.indicadores.some((i) => i.id === 'dpop-poblacion')).toBe(true);
+  });
+
+  it('impide fallback a otro municipio en selectBestValue y desambigua homónimos por código INE', () => {
+    const wrongCandidate = selectBestValue(
+      [
+        { FK_Variable: 19, Id: 959, Codigo: '44005', Nombre: 'Aguilar del Alfambra' },
+        { FK_Variable: 19, Id: 962, Codigo: '44016', Nombre: 'Alfambra' },
+      ],
+      "Alfàs del Pi, l'",
+      19,
+      '03011',
+    );
+    expect(wrongCandidate).toBeUndefined();
+
+    const noVar19 = selectBestValue(
+      [{ FK_Variable: 846, Id: 330734, Nombre: "Alfàs del Pi, l'" }],
+      "Alfàs del Pi, l'",
+      19,
+      '03011',
+    );
+    expect(noVar19).toBeUndefined();
+
+    const homonym = selectBestValue(
+      [
+        { FK_Variable: 19, Id: 1001, Codigo: '16135', Nombre: 'Moya' },
+        { FK_Variable: 19, Id: 2002, Codigo: '35013', Nombre: 'Moya' },
+      ],
+      'Moya',
+      19,
+      '35013',
+    );
+    expect(toTvFilter(homonym)).toBe('19:2002');
+
+    const bilingual = selectBestValue(
+      [{ FK_Variable: 19, Id: 6000, Codigo: '46250', Nombre: 'Valencia/València' }],
+      'València',
+      19,
+    );
+    expect(toTvFilter(bilingual)).toBe('19:6000');
+  });
+
+  it('resuelve código INE con IneMunicipalityIndex (caché, dedup y enfriamiento ante fallo)', async () => {
+    const logger = new ErrorLogger(() => undefined);
+    let calls = 0;
+    const index = new IneMunicipalityIndex(
+      async () => {
+        calls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        return [
+          { FK_Variable: 19, Id: 1641, Codigo: '03011', Nombre: "Alfàs del Pi, l'" },
+          { FK_Variable: 19, Id: 959, Codigo: '44005', Nombre: 'Aguilar del Alfambra' },
+          { FK_Variable: 19, Id: 'bad', Codigo: '03011', Nombre: 'Invalid' },
+          { FK_Variable: 846, Id: 9999, Codigo: '03011', Nombre: 'District' },
+        ];
+      },
+      { cacheTtlSeconds: 60, timeoutMs: 2_000, retryCooldownMs: 60_000 },
+      logger,
+    );
+
+    const [r1, r2] = await Promise.all([
+      index.resolveFilter('03011'),
+      index.resolveFilter('44005'),
+    ]);
+    expect(r1).toBe('19:1641');
+    expect(r2).toBe('19:959');
+    expect(await index.resolveFilter('03011')).toBe('19:1641');
+    expect(await index.resolveFilter('bad')).toBeUndefined();
+    expect(calls).toBe(1);
+
+    let failCalls = 0;
+    const failing = new IneMunicipalityIndex(
+      async () => {
+        failCalls += 1;
+        throw new Error('upstream down');
+      },
+      { retryCooldownMs: 60_000 },
+      logger,
+    );
+    expect(await failing.resolveFilter('03011')).toBeUndefined();
+    expect(await failing.resolveFilter('03011')).toBeUndefined();
+    expect(failCalls).toBe(1);
+  });
+
+  it('usa 19:1641 del índice municipal tanto en DPOP (29005) como en ADRH (30824) aunque Step 4 devuelva Aguilar del Alfambra', async () => {
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'pulso-mun-idx-'));
+    const tvLog = path.join(tmpDir, 'tv.json');
+    const mockScript = `
+      const fs = require('node:fs');
+      const rl = require('node:readline').createInterface({ input: process.stdin });
+      rl.on('line', (line) => {
+        if (!line.trim()) return;
+        const req = JSON.parse(line);
+        if (typeof req.id !== 'number') return;
+        if (req.method === 'initialize') {
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { protocolVersion: '2024-11-05' } }) + '\\n');
+          return;
+        }
+        const name = req.params && req.params.name;
+        if (name === 'ine_select_multiple_values') {
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text: JSON.stringify({ results: [{ table_id: '29005', group_id: '89616', values: [{ FK_Variable: 19, Id: 959, Codigo: '44005', Nombre: 'Aguilar del Alfambra' }] }, { table_id: '29005', group_id: '89617', values: [{ FK_Variable: 18, Id: 451, Nombre: 'Total' }] }] }) }] } }) + '\\n');
+          return;
+        }
+        if (name === 'ine_select_multiple_table_data') {
+          fs.writeFileSync(${JSON.stringify(tvLog)}, JSON.stringify(req.params.arguments.params.requests));
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text: JSON.stringify({ results: [{ table_id: '29005', applied_filters: ['19:1641', '18:451'], results: [{ Nombre: "Alfàs del Pi, l'. Total. Total habitantes. Personas.", Data: [{ Anyo: 2026, T3_Periodo: 'A', Valor: 21540 }] }] }] }) }] } }) + '\\n');
+          return;
+        }
+        process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text: '{}' }] } }) + '\\n');
+      });
+    `;
+
+    try {
+      const seenAdrhFilters: string[] = [];
+      const logger = new ErrorLogger(() => undefined);
+      const client = new IneMcpClient(
+        {
+          command: process.execPath,
+          args: ['-e', mockScript],
+          timeoutMs: 4000,
+          municipalityIndexFetcher: async () => [
+            { FK_Variable: 19, Id: 959, Codigo: '44005', Nombre: 'Aguilar del Alfambra' },
+            { FK_Variable: 19, Id: 1641, Codigo: '03011', Nombre: "Alfàs del Pi, l'" },
+          ],
+          adrhFetcher: async (_territorio, dpopMunFilter) => {
+            seenAdrhFilters.push(dpopMunFilter);
+            return {
+              table_id: '30824',
+              applied_filters: [dpopMunFilter],
+              results: [
+                { Nombre: 'Renta neta media por persona', Data: [{ Anyo: 2024, T3_Periodo: 'A', Valor: 13135 }] },
+              ],
+            };
+          },
+          adrhWaitMs: 500,
+          cacheTtlSeconds: 300,
+        },
+        logger,
+      );
+
+      const alfas = findTerritorioByCode('03011');
+      expect(alfas).toBeDefined();
+      if (!alfas) return;
+
+      const dossier = await client.getDossier(alfas);
+      const sentRequests = JSON.parse(readFileSync(tvLog, 'utf8')) as Array<{ table_id: string; tv: string[] }>;
+      expect(sentRequests.find((r) => r.table_id === '29005')?.tv).toEqual(['19:1641', '18:451']);
+      expect(seenAdrhFilters).toEqual(['19:1641']);
+      expect(dossier.indicadores.find((i) => i.id === 'dpop-poblacion')?.valor).toBe(21540);
+      expect(dossier.indicadores.find((i) => i.id === 'adrh-renta-persona')?.valor).toBe(13135);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });
