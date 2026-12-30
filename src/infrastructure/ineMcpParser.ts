@@ -1,11 +1,13 @@
 import { computeVariationPct, formatSpanishNumber } from '../domain/metrics.js';
 import type { AmbitoIndicador, IndicadorOficial, Territorio } from '../domain/types.js';
+import {
+  normalizeIneName,
+  selectBestValue,
+  toTvFilter,
+  type IneRawValue,
+} from './ineValueMatcher.js';
 
-export interface IneRawValue {
-  readonly Id?: number | string;
-  readonly FK_Variable?: number | string;
-  readonly Nombre?: string;
-}
+export { normalizeIneName, selectBestValue, toTvFilter, type IneRawValue };
 
 export interface IneRawDataPoint {
   readonly Anyo?: number;
@@ -31,46 +33,6 @@ export interface IneStep5TableResult {
     readonly url?: string;
   };
   readonly results?: readonly IneRawSeries[];
-}
-
-export function normalizeIneName(text: string): string {
-  return text
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-export function selectBestValue(
-  values: readonly IneRawValue[],
-  targetName: string,
-  preferredFkVariable?: number,
-): IneRawValue | undefined {
-  const candidates =
-    preferredFkVariable !== undefined
-      ? values.filter((v) => Number(v.FK_Variable) === preferredFkVariable)
-      : [...values];
-  const pool = candidates.length > 0 ? candidates : values;
-  if (pool.length === 0) return undefined;
-
-  const target = normalizeIneName(targetName);
-  const exact = pool.find((v) => normalizeIneName(v.Nombre ?? '') === target);
-  if (exact) return exact;
-
-  const targetParts = target.split('/').map((part) => part.trim()).filter(Boolean);
-  const byAlias = pool.find((v) => {
-    const norm = normalizeIneName(v.Nombre ?? '');
-    return targetParts.some((part) => norm === part || norm.includes(part));
-  });
-  return byAlias ?? pool[0];
-}
-
-export function toTvFilter(val: IneRawValue | undefined): string | undefined {
-  if (!val || val.FK_Variable === undefined || val.Id === undefined) {
-    return undefined;
-  }
-  return `${String(val.FK_Variable)}:${String(val.Id)}`;
 }
 
 export function formatInePeriod(point: IneRawDataPoint | undefined): string {

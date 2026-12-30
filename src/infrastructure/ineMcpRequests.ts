@@ -144,7 +144,7 @@ export function buildAdrhStep4Requests(territorio: Territorio) {
 
 export function buildFastStep4Requests(territorio: Territorio) {
   return [
-    { table_id: '29005', group_id: '89616', queries: [territorio.municipio], top_n: 8 },
+    { table_id: '29005', group_id: '89616', queries: [territorio.codigoIne, territorio.municipio], top_n: 12 },
     { table_id: '29005', group_id: '89617', queries: ['Total'], top_n: 5 },
     { table_id: '80270', group_id: '162331', queries: [territorio.comunidadAutonoma], top_n: 5 },
     { table_id: '80270', group_id: '162332', queries: ['General'], top_n: 5 },
@@ -161,9 +161,12 @@ export function buildStep4Requests(territorio: Territorio) {
   return [...buildAdrhStep4Requests(territorio), ...buildFastStep4Requests(territorio)];
 }
 
+const VALID_MUN_FILTER_REGEX = /^19:\d+$/;
+
 export function buildStep5Requests(
   territorio: Territorio,
   step4Results: readonly Step4ResultItem[],
+  resolvedMunFilter?: string,
 ): Array<{ table_id: string; tv: string[]; nult: number }> {
   const getVals = (tableId: string, groupId: string): readonly IneRawValue[] => {
     const found = step4Results.find(
@@ -172,9 +175,13 @@ export function buildStep5Requests(
     return found?.values ?? found?.selected_values ?? [];
   };
 
+  const validResolvedMun =
+    resolvedMunFilter && VALID_MUN_FILTER_REGEX.test(resolvedMunFilter) ? resolvedMunFilter : undefined;
   const requests: Array<{ table_id: string; tv: string[]; nult: number }> = [];
 
-  const adrhMun = toTvFilter(selectBestValue(getVals('30824', '90487'), territorio.municipio, 19));
+  const adrhMun =
+    validResolvedMun ??
+    toTvFilter(selectBestValue(getVals('30824', '90487'), territorio.municipio, 19, territorio.codigoIne));
   const adrhInds = getVals('30824', '90489')
     .map((v) => toTvFilter(v))
     .filter((v): v is string => Boolean(v));
@@ -182,7 +189,9 @@ export function buildStep5Requests(
     requests.push({ table_id: '30824', tv: [adrhMun, ...adrhInds], nult: 2 });
   }
 
-  const dpopMun = toTvFilter(selectBestValue(getVals('29005', '89616'), territorio.municipio, 19));
+  const dpopMun =
+    validResolvedMun ??
+    toTvFilter(selectBestValue(getVals('29005', '89616'), territorio.municipio, 19, territorio.codigoIne));
   const dpopTotal = toTvFilter(selectBestValue(getVals('29005', '89617'), 'Total'));
   if (dpopMun && dpopTotal) {
     requests.push({ table_id: '29005', tv: [dpopMun, dpopTotal], nult: 2 });
